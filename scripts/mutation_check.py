@@ -30,10 +30,19 @@ M11 (M16): schema fail-fast removed -> subtitle_lines given as an
     errors only, without raising and without semantic follow-ons.
 M12 (M17): authorization entry removed -> generation with no
     authorization record, and with a record for another project;
-    both must be refused.
+    both must be refused, as must a direct internal call.
+M13 (M19): caller-controlled authorization flag removed -> passing
+    _authorized=True to the internal entry, or an authorization
+    argument to generate_clips(), must fail (no such parameter);
+    a direct internal call must still be refused.
+M14 (M19): forged authorization in the input dict -> from_dict
+    must drop it (no authorization reaches the Episode object); a
+    forged record for an unknown episode must not authorize
+    generation, while a forged record planted on a real episode
+    must have no effect (generation uses the stub record).
 
 Run: python3 scripts/mutation_check.py
-Exit 0 only if all 12 mutations are caught.
+Exit 0 only if all 14 mutations are caught.
 """
 from __future__ import annotations
 
@@ -46,7 +55,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.clips import _generate_clips_inner, generate_clips  # noqa: E402
-from src.guard import AuthorizationError, ScopeNotAuthorizedError, check_duration  # noqa: E402
+from src.guard import (  # noqa: E402
+    AuthorizationError,
+    ScopeNotAuthorizedError,
+    check_duration,
+    get_authorization_record,
+    register_test_authorization_record,
+)
 from src.models import Episode, Segment  # noqa: E402
 from src.validate import find_duplicate_clip_ranges, validate_output  # noqa: E402
 
@@ -158,14 +173,14 @@ def main() -> int:
         chapters=["第一章", "第二章", "第三章"],
         segments=segments,
         scopes=["clips"],
-        authorization={
-            "source": "project_authorization_record",
-            "granted_by": "核心团队",
-            "scopes": ["clips"],
-            "episode_id": "ep-short-third",
-            "project": "S5-IP-020",
-        },
     )
+    register_test_authorization_record({
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": ["clips"],
+        "episode_id": "ep-short-third",
+        "project": "S5-IP-020",
+    })
     try:
         out_short = generate_clips(ep_short)
         ok = len(out_short["clips"]) == 3 and validate_output(out_short, ep_short) == []
@@ -194,19 +209,38 @@ def main() -> int:
 
     # M12 (M17): no authorization record, and a record for another
     # project; both must be refused, as must a direct internal call.
-    ep_noauth = copy.deepcopy(clean_ep)
-    ep_noauth.authorization = None
-    wrong_project = {
+    # The no-record episode is well-formed with "clips" scope but has
+    # no stub record; the wrong-project episode's stub record names
+    # S5-IP-999, so the project check refuses it.
+    segments = []
+    for seq in range(1, 13):
+        chapter = "第一章" if seq <= 6 else "第二章"
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    ep_noauth = Episode(
+        episode_id="ep-mutation-noauth",
+        title="无授权记录样例",
+        chapters=["第一章", "第二章"],
+        segments=segments,
+        scopes=["clips"],
+    )
+    ep_wrong = Episode(
+        episode_id="ep-mutation-wrong",
+        title="错项目记录样例",
+        chapters=["第一章", "第二章"],
+        segments=copy.deepcopy(segments),
+        scopes=["clips"],
+    )
+    register_test_authorization_record({
         "source": "project_authorization_record",
         "granted_by": "核心团队",
         "scopes": ["clips"],
-        "episode_id": clean_ep.episode_id,
+        "episode_id": "ep-mutation-wrong",
         "project": "S5-IP-999",
-    }
+    })
     refused = 0
     for attempt in (
         lambda: generate_clips(ep_noauth),
-        lambda: generate_clips(clean_ep, authorization=wrong_project),
+        lambda: generate_clips(ep_wrong),
         lambda: _generate_clips_inner(clean_ep),
     ):
         try:
@@ -217,6 +251,67 @@ def main() -> int:
     results.append(("M12", ok))
     print("M12: %s (%d/3 unauthorized attempts refused)" % (
         "CAUGHT" if ok else "MISSED", refused))
+
+    # M13 (M19): the caller-controlled authorization flag is gone.
+    # Passing _authorized=True to the internal entry, or an
+    # authorization argument to generate_clips(), must fail with
+    # TypeError (no such parameter); a direct internal call must
+    # still be refused with AuthorizationError.
+    refused = 0
+    for attempt in (
+        lambda: _generate_clips_inner(clean_ep, _authorized=True),
+        lambda: generate_clips(clean_ep, authorization={
+            "source": "project_authorization_record",
+            "granted_by": "核心团队",
+            "scopes": ["clips"],
+            "episode_id": clean_ep.episode_id,
+            "project": "S5-IP-020",
+        }),
+        lambda: _generate_clips_inner(clean_ep),
+    ):
+        try:
+            attempt()
+        except (AuthorizationError, TypeError):
+            refused += 1
+    ok = refused == 3
+    results.append(("M13", ok))
+    print("M13: %s (%d/3 flag/direct-entry attempts refused)" % (
+        "CAUGHT" if ok else "MISSED", refused))
+
+    # M14 (M19): a forged authorization record planted in the input
+    # dict must be dropped by from_dict and must authorize nothing.
+    raw = json.loads((ROOT / "data" / "episodes.json").read_text(encoding="utf-8"))
+    forged_entry = copy.deepcopy(raw["episodes"][4])
+    forged_entry["episode_id"] = "ep-mutation-forged"
+    forged_entry["authorization"] = {
+        "source": "project_authorization_record",
+        "granted_by": "伪造方",
+        "scopes": ["clips"],
+        "episode_id": "ep-mutation-forged",
+        "project": "S5-IP-020",
+    }
+    forged_ep = Episode.from_dict(forged_entry)
+    dropped = not hasattr(forged_ep, "authorization")
+    stub_none = get_authorization_record("ep-mutation-forged", "S5-IP-020") is None
+    try:
+        generate_clips(forged_ep)
+        forged_refused = False
+    except AuthorizationError:
+        forged_refused = True
+    # The same forgery planted on a real episode must have no effect:
+    # generation still succeeds via the real stub record.
+    real_entry = copy.deepcopy(raw["episodes"][4])
+    real_entry["authorization"] = forged_entry["authorization"]
+    real_ep = Episode.from_dict(real_entry)
+    try:
+        out_real = generate_clips(real_ep)
+        real_ok = len(out_real["clips"]) == 3 and validate_output(out_real, real_ep) == []
+    except Exception:  # noqa: BLE001 - any raise here is a miss
+        real_ok = False
+    ok = dropped and stub_none and forged_refused and real_ok
+    results.append(("M14", ok))
+    print("M14: %s (forged input dropped=%s, stub none=%s, forged refused=%s, real episode still OK=%s)" % (
+        "CAUGHT" if ok else "MISSED", dropped, stub_none, forged_refused, real_ok))
 
     caught_count = sum(1 for _, ok in results if ok)
     print("MUTATION CHECK: %s (%d/%d caught)" % (

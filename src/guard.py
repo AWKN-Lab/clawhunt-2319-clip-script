@@ -12,7 +12,10 @@ L1 review gate blocks any draft that fails full validation.
 """
 from __future__ import annotations
 
+import copy
+import json
 import re
+from pathlib import Path
 
 MIN_DURATION_S = 30
 MAX_DURATION_S = 60
@@ -21,6 +24,64 @@ MAX_DURATION_S = 60
 # authorization record must name this project and the episode it
 # covers; a record for another project or episode is refused.
 PROJECT_CODE = "S5-IP-020"
+
+# Authorization lookup stub (M19). The trusted authorization query
+# reads only the sample authorization records bound in
+# data/episodes.json (one per episode, M17) plus an in-process test
+# registry populated by tests, never transcript input: a caller
+# cannot authorize itself by stuffing an "authorization" field into
+# the episode dict (Episode.from_dict drops that field) or by passing
+# a boolean flag (no such parameter exists anywhere in the call path).
+# Production replaces this stub with a real authorization-service
+# call; the interface (episode_id, project) -> record or None and the
+# downstream require_authorization_record() check stay the same, and
+# that swap is still pending production integration.
+_EPISODES_DATA_PATH = Path(__file__).resolve().parents[1] / "data" / "episodes.json"
+_TEST_AUTHORIZATION_RECORDS: dict = {}
+
+
+def register_test_authorization_record(record: dict) -> dict:
+    """Test-only seam: register a stub record for a synthetic episode.
+
+    Only test code calls this, in-process; it never reads caller input
+    or transcript data. Production records come from the data file (or,
+    after integration, the real authorization service).
+    """
+    key = (record.get("episode_id"), record.get("project"))
+    _TEST_AUTHORIZATION_RECORDS[key] = copy.deepcopy(record)
+    return _TEST_AUTHORIZATION_RECORDS[key]
+
+
+def clear_test_authorization_records() -> None:
+    """Drop all test-registered stub records (test isolation)."""
+    _TEST_AUTHORIZATION_RECORDS.clear()
+
+
+def get_authorization_record(episode_id, project=None) -> dict | None:
+    """Trusted authorization lookup stub (M19).
+
+    Returns the authorization record bound to this episode_id, or
+    None when no record exists for it. The record is looked up by
+    episode_id only; project binding is enforced by
+    require_authorization_record(), not by this lookup, so a record
+    for the wrong project is returned and then refused there with a
+    project-mismatch error instead of silently vanishing.
+    """
+    record = None
+    try:
+        raw = json.loads(_EPISODES_DATA_PATH.read_text(encoding="utf-8"))
+        for entry in raw.get("episodes", []):
+            if entry.get("episode_id") == episode_id:
+                record = entry.get("authorization")
+                break
+    except (OSError, ValueError):
+        record = None
+    if not isinstance(record, dict):
+        for (reg_episode, _reg_project), reg_record in _TEST_AUTHORIZATION_RECORDS.items():
+            if reg_episode == episode_id:
+                record = reg_record
+                break
+    return copy.deepcopy(record) if isinstance(record, dict) else None
 
 # Raw desensitization placeholder markers (M11). These are the literal
 # strings that appear in a raw transcript before desensitization; they

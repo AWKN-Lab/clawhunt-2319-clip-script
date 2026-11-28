@@ -12,10 +12,14 @@ Rules implemented here (from the platform task text):
 - title <= 20 chars, hook <= 18 chars, subtitle line <= 16 chars and
   verbatim from the transcript, cover_text <= 12 chars, why <= 30 chars.
 - Only runs when the authorized scopes contain "clips".
-- Only runs through the unified authorization entry (M17):
-  generate_clips() first validates a project authorization record
-  bound to this episode and project; the record, not the sample
-  scopes field, is the authorization.
+- Only runs through the unified authorization entry (M17, M19):
+  generate_clips() fetches the authorization record from the trusted
+  lookup stub (guard.get_authorization_record, bound to this episode
+  and project) and validates it before episode.scopes is even read.
+  No caller-controlled authorization flag exists: there is no
+  authorization parameter on any entry point, and the internal
+  generator refuses every direct call. The record never comes from
+  transcript input (Episode.from_dict drops any "authorization" key).
 - Branch choice uses chapters that can actually generate a >=30s
   window (M15), not chapters that merely exist.
 """
@@ -26,6 +30,7 @@ from src.guard import (
     AuthorizationError,
     ScopeGuard,
     check_duration,
+    get_authorization_record,
     require_authorization_record,
 )
 from src.models import Clip, Episode
@@ -158,30 +163,39 @@ def generatable_windows(segments: list) -> list:
     return _small_windows(segments)
 
 
-def generate_clips(episode: Episode, authorization: dict | None = None) -> dict:
+def generate_clips(episode: Episode) -> dict:
     """Generate the clips JSON for one episode (L1 draft, review queue).
 
-    M17: the single authorized entry. The caller's authorization
-    record (explicit argument, else the episode's own record) must
-    pass require_authorization_record() bound to this episode and
-    project before episode.scopes is even read; without a record, or
-    with a record for another episode/project, generation is refused.
-    Direct calls to the internal generator bypass nothing: it refuses
-    unless the entry point has already authorized the call.
+    M17/M19: the single authorized entry. It takes no authorization
+    argument at all: the record is fetched from the trusted lookup
+    stub (get_authorization_record, bound to this episode and
+    project) and must pass require_authorization_record() before
+    episode.scopes is even read. Without a stub record, or with a
+    record for another episode/project, generation is refused. There
+    is no caller-controlled flag anywhere in this path.
     """
-    auth = authorization if authorization is not None else getattr(episode, "authorization", None)
+    auth = get_authorization_record(episode.episode_id, PROJECT_CODE)
     require_authorization_record(auth, episode_id=episode.episode_id, project=PROJECT_CODE)
     ScopeGuard.require_clips_scope(episode.scopes)
-    return _generate_clips_inner(episode, _authorized=True)
+    return _build_clips(episode)
 
 
-def _generate_clips_inner(episode: Episode, _authorized: bool = False) -> dict:
-    """Internal generator. Refuses direct (unauthorized) calls (M17)."""
-    if not _authorized:
-        raise AuthorizationError(
-            "internal generation entry requires the unified authorization "
-            "entry (generate_clips); calling it directly is refused"
-        )
+def _generate_clips_inner(episode: Episode) -> dict:
+    """Internal generation entry. Refuses every direct call (M17, M19).
+
+    This name is kept only so the old bypass surface stays visibly
+    refused: it takes no authorization flag and never generates. The
+    real implementation is _build_clips(), called solely by
+    generate_clips() after the authorization check passes.
+    """
+    raise AuthorizationError(
+        "internal generation entry requires the unified authorization "
+        "entry (generate_clips); calling it directly is refused"
+    )
+
+
+def _build_clips(episode: Episode) -> dict:
+    """Internal generator. Called only by generate_clips() (M19)."""
     eligible = episode.eligible_segments()
     by_chapter: dict = {}
     for seg in eligible:

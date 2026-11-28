@@ -1,0 +1,6 @@
+episode-01.json: 3 clips, durations [40, 30, 40] s, all in 30-60s
+episode-02.json: 3 clips, durations [40, 40, 40] s, all in 30-60s
+episode-03.json: 3 clips, durations [40, 40, 41] s, all in 30-60s
+episode-04.json: 3 clips, durations [40, 30, 40] s, all in 30-60s
+episode-05.json: 3 clips, durations [40, 40, 40] s, all in 30-60s
+DURATION CHECK: PASS (15 clips in 5 episodes, all 30-60s)

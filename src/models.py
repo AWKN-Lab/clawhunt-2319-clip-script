@@ -36,10 +36,12 @@ class Episode:
     segments: list
     scopes: list = field(default_factory=list)
     golden_quotes: list = field(default_factory=list)
-    # Trusted project authorization record (M17): the record that
-    # authorizes this episode. Sample scopes alone are not
-    # authorization; generate_clips() refuses an episode without one.
-    authorization: dict | None = None
+    # M19: no authorization field lives on Episode. Authorization is
+    # not transcript input: Episode.from_dict() drops any
+    # "authorization" key in the input dict, and generate_clips()
+    # fetches the record from the trusted lookup stub
+    # (guard.get_authorization_record) instead. A forged record in
+    # the input therefore never reaches the authorization check.
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Episode":
@@ -50,7 +52,6 @@ class Episode:
             segments=[Segment.from_dict(s) for s in raw["segments"]],
             scopes=list(raw.get("scopes", [])),
             golden_quotes=list(raw.get("golden_quotes", [])),
-            authorization=raw.get("authorization"),
         )
 
     def transcript_text(self) -> str:

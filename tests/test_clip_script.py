@@ -22,7 +22,9 @@ from src.guard import (
     check_duration,
     check_no_raw_placeholders,
     desensitize,
+    get_authorization_record,
     l1_review_gate,
+    register_test_authorization_record,
     require_authorization_record,
 )
 from src.models import Episode
@@ -261,7 +263,13 @@ def _authorization(episode_id: str) -> dict:
     }
 
 
-def _two_chapter_episode():
+def _unregistered_episode(episode_id="ep-no-record"):
+    """A well-formed episode with no stub authorization record (M17/M19).
+
+    Two chapters of 6 x 10s segments, scopes containing "clips":
+    generation must still refuse it, because scopes alone are not
+    authorization and no record exists for this episode_id.
+    """
     from src.models import Episode, Segment
 
     segments = []
@@ -269,12 +277,30 @@ def _two_chapter_episode():
         chapter = "第一章" if seq <= 6 else "第二章"
         segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
     return Episode(
+        episode_id=episode_id,
+        title="无授权记录样例",
+        chapters=["第一章", "第二章"],
+        segments=segments,
+        scopes=["clips"],
+    )
+
+
+def _two_chapter_episode():
+    from src.models import Episode, Segment
+
+    segments = []
+    for seq in range(1, 13):
+        chapter = "第一章" if seq <= 6 else "第二章"
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    # Synthetic episode: its stub record is test-registered (M19),
+    # never taken from transcript input.
+    register_test_authorization_record(_authorization("ep-two-chapter"))
+    return Episode(
         episode_id="ep-two-chapter",
         title="两章样例",
         chapters=["第一章", "第二章"],
         segments=segments,
         scopes=["clips"],
-        authorization=_authorization("ep-two-chapter"),
     )
 
 
@@ -297,13 +323,15 @@ def _short_third_chapter_episode():
         else:
             chapter = "第三章"
         segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    # Synthetic episode: its stub record is test-registered (M19),
+    # never taken from transcript input.
+    register_test_authorization_record(_authorization("ep-short-third"))
     return Episode(
         episode_id="ep-short-third",
         title="第三章不足30秒样例",
         chapters=["第一章", "第二章", "第三章"],
         segments=segments,
         scopes=["clips"],
-        authorization=_authorization("ep-short-third"),
     )
 
 
@@ -559,29 +587,36 @@ def test_m16_schema_failure_skips_semantic_checks(episode_by_id):
 
 # ---- M17: unified authorization entry with project identity binding ----
 
-def test_m17_generate_without_authorization_record_rejected(episode_by_id):
-    ep = copy.deepcopy(episode_by_id["ep05"])
-    ep.authorization = None  # scopes still contain "clips": not enough
+def test_m17_generate_without_authorization_record_rejected():
+    # No stub record exists for this episode_id; scopes still contain
+    # "clips", which alone is not authorization (M19: the record now
+    # comes only from the trusted lookup stub).
+    ep = _unregistered_episode()
     assert "clips" in ep.scopes
     with pytest.raises(AuthorizationError):
         generate_clips(ep)
 
 
-def test_m17_authorization_episode_mismatch_rejected(episode_by_id):
-    ep = copy.deepcopy(episode_by_id["ep05"])
-    wrong_episode = _authorization("ep99")
+def test_m17_authorization_episode_mismatch_rejected():
     with pytest.raises(AuthorizationError):
-        generate_clips(ep, authorization=wrong_episode)
+        require_authorization_record(_authorization("ep99"), episode_id="ep05", project="S5-IP-020")
     wrong_project = _authorization("ep05")
     wrong_project["project"] = "S5-IP-999"
     with pytest.raises(AuthorizationError):
-        generate_clips(ep, authorization=wrong_project)
+        require_authorization_record(wrong_project, episode_id="ep05", project="S5-IP-020")
+    # A wrong-project record reaching generate_clips() via the stub
+    # is refused on the same project check.
+    wrong_stub = _authorization("ep-wrong-project")
+    wrong_stub["project"] = "S5-IP-999"
+    register_test_authorization_record(wrong_stub)
+    with pytest.raises(AuthorizationError):
+        generate_clips(_unregistered_episode("ep-wrong-project"))
 
 
 def test_m17_authorization_record_passes(episode_by_id):
-    ep = copy.deepcopy(episode_by_id["ep05"])
-    ep.authorization = None
-    out = generate_clips(ep, authorization=_authorization("ep05"))
+    # The stub returns the data-file record bound to ep05 (M19).
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
     assert len(out["clips"]) == 3
     assert validate_output(out, ep) == []
 
@@ -590,5 +625,112 @@ def test_m17_bypass_internal_generation_blocked(episode_by_id):
     ep = episode_by_id["ep05"]
     with pytest.raises(AuthorizationError):
         _generate_clips_inner(ep)
+    # The old caller-controlled flag no longer exists as a parameter.
+    with pytest.raises(TypeError):
+        _generate_clips_inner(ep, _authorized=True)
+
+
+# ---- M19: no caller-controlled authorization; input authorization is dropped ----
+
+def _raw_episode_with_forged_authorization(episode_id: str, forged: dict) -> dict:
+    """ep05's raw input dict, re-keyed, with a forged authorization planted."""
+    raw = json.loads((ROOT / "data" / "episodes.json").read_text(encoding="utf-8"))
+    entry = copy.deepcopy(raw["episodes"][4])
+    entry["episode_id"] = episode_id
+    entry["authorization"] = forged
+    return entry
+
+
+def test_m19_from_dict_discards_forged_authorization(episode_by_id):
+    forged = {
+        "source": "project_authorization_record",
+        "granted_by": "伪造方",
+        "scopes": ["clips"],
+        "episode_id": "ep05",
+        "project": "S5-IP-020",
+    }
+    ep = Episode.from_dict(_raw_episode_with_forged_authorization("ep05", forged))
+    assert not hasattr(ep, "authorization")
+    # The forgery has no effect: generation still uses the real stub
+    # record bound to ep05 in the data file.
+    out = generate_clips(ep)
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+
+
+@pytest.mark.parametrize("forged", [
+    {
+        "source": "project_authorization_record",
+        "granted_by": "伪造方",
+        "scopes": ["clips"],
+        "episode_id": "ep99",
+        "project": "S5-IP-020",
+    },
+    {
+        "source": "sample_marker",
+        "granted_by": "伪造方",
+        "scopes": ["clips"],
+        "episode_id": "ep99",
+        "project": "S5-IP-020",
+    },
+    {
+        "source": "project_authorization_record",
+        "granted_by": "",
+        "scopes": ["clips"],
+        "episode_id": "ep99",
+        "project": "S5-IP-020",
+    },
+])
+def test_m19_forged_authorization_for_unknown_episode_rejected(forged):
+    ep = Episode.from_dict(_raw_episode_with_forged_authorization("ep99", forged))
+    assert not hasattr(ep, "authorization")
+    # No stub record exists for ep99, so the planted record cannot
+    # authorize anything: generation is refused.
     with pytest.raises(AuthorizationError):
-        _generate_clips_inner(ep, _authorized=False)
+        generate_clips(ep)
+
+
+def test_m19_direct_true_flag_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    # generate_clips() takes no authorization argument at all.
+    with pytest.raises(TypeError):
+        generate_clips(ep, authorization=_authorization("ep05"))
+    # The internal entry takes no authorization flag either.
+    with pytest.raises(TypeError):
+        _generate_clips_inner(ep, _authorized=True)
+
+
+def test_m19_direct_internal_entry_always_refused(episode_by_id):
+    ep = episode_by_id["ep05"]
+    with pytest.raises(AuthorizationError):
+        _generate_clips_inner(ep)
+
+
+def test_m19_stub_returns_bound_record_and_unknown_returns_none():
+    record = get_authorization_record("ep05", "S5-IP-020")
+    assert record is not None
+    assert record["source"] == "project_authorization_record"
+    assert record["granted_by"] == "核心团队"
+    assert record["scopes"] == ["clips"]
+    assert record["episode_id"] == "ep05"
+    assert record["project"] == "S5-IP-020"
+    assert get_authorization_record("ep99", "S5-IP-020") is None
+    # A bound record for the wrong project is returned by the stub
+    # and then refused by the project check, not silently dropped.
+    with pytest.raises(AuthorizationError):
+        require_authorization_record(record, episode_id="ep05", project="S5-IP-999")
+
+
+def test_m19_episode_authorization_attribute_is_ignored():
+    # Even a forged record attached to the Episode object itself is
+    # never read: generate_clips() only trusts the lookup stub.
+    ep = _unregistered_episode("ep-no-record-attr")
+    ep.authorization = {
+        "source": "project_authorization_record",
+        "granted_by": "伪造方",
+        "scopes": ["clips"],
+        "episode_id": "ep-no-record-attr",
+        "project": "S5-IP-020",
+    }
+    with pytest.raises(AuthorizationError):
+        generate_clips(ep)
