@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from src import clips as clip_mod
-from src.clips import _generate_clips_inner, build_clip, generate_clips, generatable_windows
+from src.clips import _build_clips, _generate_clips_inner, build_clip, generate_clips, generatable_windows
 from src.guard import (
     AuthorizationError,
     ScopeGuard,
@@ -23,6 +23,7 @@ from src.guard import (
     check_no_raw_placeholders,
     desensitize,
     get_authorization_record,
+    get_test_authorization_record,
     l1_review_gate,
     register_test_authorization_record,
     require_authorization_record,
@@ -43,6 +44,29 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def all_outputs(episodes):
     return {e.episode_id: generate_clips(e) for e in episodes}
+
+
+@pytest.fixture
+def test_authorization_lookup(monkeypatch):
+    """Test injection path (M22): merged lookup for synthetic episodes.
+
+    Patches src.clips.get_authorization_record for one test so the
+    test registry is consulted first, then the production data-file
+    lookup. This is the ONLY way a test-registered record takes
+    effect: without this fixture, generate_clips() / _build_clips()
+    use the production lookup, which never reads the registry.
+    Production code never installs this patch.
+    """
+    production_lookup = clip_mod.get_authorization_record
+
+    def merged(episode_id, project=None):
+        test_record = get_test_authorization_record(episode_id, project)
+        if test_record is not None:
+            return test_record
+        return production_lookup(episode_id, project)
+
+    monkeypatch.setattr(clip_mod, "get_authorization_record", merged)
+    yield merged
 
 
 # ---- AC1: 5 episodes, 3 clips each, schema-valid ----
@@ -366,7 +390,7 @@ def test_m8_subtitle_inside_own_range_passes(episode_by_id):
 
 # ---- M9: chapter coverage counts de-duplicated primary chapters ----
 
-def test_m9_two_chapter_episode_generates_three_clips():
+def test_m9_two_chapter_episode_generates_three_clips(test_authorization_lookup):
     ep = _two_chapter_episode()
     out = generate_clips(ep)
     assert len(out["clips"]) == 3
@@ -533,7 +557,7 @@ def test_m14_distinct_clip_ranges_pass(episode_by_id):
 
 # ---- M15: branch choice uses generatable windows, not chapter existence ----
 
-def test_m15_short_third_chapter_still_generates_from_first_two():
+def test_m15_short_third_chapter_still_generates_from_first_two(test_authorization_lookup):
     ep = _short_third_chapter_episode()
     ch3 = [s for s in ep.segments if s.chapter == "第三章"]
     assert sum(s.duration_s for s in ch3) == 20
@@ -597,7 +621,7 @@ def test_m17_generate_without_authorization_record_rejected():
         generate_clips(ep)
 
 
-def test_m17_authorization_episode_mismatch_rejected():
+def test_m17_authorization_episode_mismatch_rejected(test_authorization_lookup):
     with pytest.raises(AuthorizationError):
         require_authorization_record(_authorization("ep99"), episode_id="ep05", project="S5-IP-020")
     wrong_project = _authorization("ep05")
@@ -734,3 +758,79 @@ def test_m19_episode_authorization_attribute_is_ignored():
     }
     with pytest.raises(AuthorizationError):
         generate_clips(ep)
+
+
+# ---- M22: the guard lives inside _build_clips; test registry is isolated ----
+
+def test_m22_direct_build_clips_unknown_episode_refused():
+    # No stub record exists for this episode, so a direct call to the
+    # real generator must be refused by the guard now inside
+    # _build_clips() (M22). This is the counterexample M19 missed:
+    # the old _build_clips() had no check at all.
+    ep = _unregistered_episode()
+    with pytest.raises(AuthorizationError):
+        _build_clips(ep)
+
+
+def test_m22_direct_build_clips_bound_episode_passes_through_guard(episode_by_id):
+    # Guard semantics, stated explicitly: a direct call to
+    # _build_clips() for a real episode WITH a bound stub record is
+    # ALLOWED, because the guard inside _build_clips() fetches that
+    # record and it passes require_authorization_record(). This is a
+    # pass through the guard, not a bypass: the same check that
+    # generate_clips() used to do now runs on every entry to the
+    # generator, and removing the record (see the test above) turns
+    # the same direct call into a refusal.
+    ep = episode_by_id["ep05"]
+    out = _build_clips(ep)
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+    # The public entry and the direct call agree: same guard, same output.
+    assert _build_clips(ep) == generate_clips(ep)
+
+
+def test_m22_direct_build_clips_without_clips_scope_refused(episode_by_id):
+    # The guard inside _build_clips() includes the scope check, so a
+    # direct call for an otherwise authorized episode whose scopes
+    # lack "clips" is still refused.
+    ep = copy.deepcopy(episode_by_id["ep05"])
+    ep.scopes = ["transcript"]
+    with pytest.raises(ScopeNotAuthorizedError):
+        _build_clips(ep)
+
+
+def test_m22_production_lookup_ignores_test_registry():
+    # Registering a record must not make it visible to the production
+    # lookup: get_authorization_record() reads only the data file.
+    register_test_authorization_record(_authorization("ep-m22-registry"))
+    assert get_authorization_record("ep-m22-registry", "S5-IP-020") is None
+    # The same record IS visible through the test-only lookup, which
+    # production code never calls.
+    test_record = get_test_authorization_record("ep-m22-registry", "S5-IP-020")
+    assert test_record is not None
+    assert test_record["granted_by"] == "核心团队"
+    assert test_record["episode_id"] == "ep-m22-registry"
+
+
+def test_m22_production_entry_rejects_test_registry_record():
+    # A test-registered record alone must not authorize a production
+    # call: both production entries refuse the synthetic episode.
+    register_test_authorization_record(_authorization("ep-m22-isolation"))
+    ep = _unregistered_episode("ep-m22-isolation")
+    with pytest.raises(AuthorizationError):
+        generate_clips(ep)
+    with pytest.raises(AuthorizationError):
+        _build_clips(ep)
+
+
+def test_m22_test_registry_works_only_via_test_injection(test_authorization_lookup):
+    # With the test injection path installed (the fixture above), the
+    # same test-registered record authorizes generation: this proves
+    # the registry still works for tests, only through the explicit
+    # test path, never through the production entry.
+    register_test_authorization_record(_authorization("ep-m22-injection"))
+    ep = _unregistered_episode("ep-m22-injection")
+    out = generate_clips(ep)
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+    assert _build_clips(ep) == out

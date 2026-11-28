@@ -26,3 +26,18 @@ def episodes():
 @pytest.fixture(scope="session")
 def episode_by_id(episodes):
     return {e.episode_id: e for e in episodes}
+
+
+@pytest.fixture(autouse=True)
+def _clear_test_authorization_records():
+    """Isolate the test authorization registry between tests (M22).
+
+    The production lookup never reads the registry, but clearing it
+    per test keeps each test's registrations explicit instead of
+    leaking from an earlier test.
+    """
+    from src.guard import clear_test_authorization_records
+
+    clear_test_authorization_records()
+    yield
+    clear_test_authorization_records()

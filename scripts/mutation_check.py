@@ -40,9 +40,15 @@ M14 (M19): forged authorization in the input dict -> from_dict
     forged record for an unknown episode must not authorize
     generation, while a forged record planted on a real episode
     must have no effect (generation uses the stub record).
+M15 (M22): the guard lives inside _build_clips -> a direct call to
+    _build_clips with no authorization record must be refused; a
+    direct call for an episode with a bound stub record passes
+    through the guard (not a bypass); and a test-registered record
+    must not authorize a production call (the production lookup
+    never reads the test registry).
 
 Run: python3 scripts/mutation_check.py
-Exit 0 only if all 14 mutations are caught.
+Exit 0 only if all 15 mutations are caught.
 """
 from __future__ import annotations
 
@@ -54,12 +60,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.clips import _generate_clips_inner, generate_clips  # noqa: E402
+from src.clips import _build_clips, _generate_clips_inner, generate_clips  # noqa: E402
 from src.guard import (  # noqa: E402
     AuthorizationError,
     ScopeNotAuthorizedError,
     check_duration,
     get_authorization_record,
+    get_test_authorization_record,
     register_test_authorization_record,
 )
 from src.models import Episode, Segment  # noqa: E402
@@ -75,6 +82,22 @@ def main() -> int:
     episodes = load_episodes()
     by_id = {e.episode_id: e for e in episodes}
     clean_ep = by_id["ep05"]
+    # M22 test injection: this script is test code, so it installs the
+    # merged lookup (test registry first, production data file second)
+    # into src.clips, exactly like the test_authorization_lookup
+    # fixture. Production code never installs this patch; the
+    # production lookup on its own never reads the test registry.
+    import src.clips as clip_mod  # noqa: E402
+
+    production_lookup = clip_mod.get_authorization_record
+
+    def merged_lookup(episode_id, project=None):
+        test_record = get_test_authorization_record(episode_id, project)
+        if test_record is not None:
+            return test_record
+        return production_lookup(episode_id, project)
+
+    clip_mod.get_authorization_record = merged_lookup
     base = generate_clips(clean_ep)
     results = []
 
@@ -312,6 +335,75 @@ def main() -> int:
     results.append(("M14", ok))
     print("M14: %s (forged input dropped=%s, stub none=%s, forged refused=%s, real episode still OK=%s)" % (
         "CAUGHT" if ok else "MISSED", dropped, stub_none, forged_refused, real_ok))
+
+    # M15 (M22): the guard lives inside _build_clips.
+    # (a) A direct _build_clips call for an episode with no record
+    # must be refused. (b) A direct _build_clips call for ep05,
+    # which has a bound stub record, passes through the guard and
+    # generates the same output as generate_clips. (c) A
+    # test-registered record must not authorize a production call:
+    # with the production lookup restored (no merged test patch),
+    # the lookup returns None for the synthetic episode and both
+    # production entries refuse it, even though the registry holds
+    # a compliant record for it.
+    segments = []
+    for seq in range(1, 13):
+        chapter = "第一章" if seq <= 6 else "第二章"
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    ep_m22_noauth = Episode(
+        episode_id="ep-mutation-m22-noauth",
+        title="无授权记录样例",
+        chapters=["第一章", "第二章"],
+        segments=segments,
+        scopes=["clips"],
+    )
+    try:
+        _build_clips(ep_m22_noauth)
+        direct_noauth_refused = False
+    except AuthorizationError:
+        direct_noauth_refused = True
+    try:
+        direct_bound = _build_clips(clean_ep)
+        direct_bound_ok = (
+            len(direct_bound["clips"]) == 3
+            and direct_bound == generate_clips(clean_ep)
+            and validate_output(direct_bound, clean_ep) == []
+        )
+    except Exception:  # noqa: BLE001 - any raise here is a miss
+        direct_bound_ok = False
+    register_test_authorization_record({
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": ["clips"],
+        "episode_id": "ep-mutation-m22-registry",
+        "project": "S5-IP-020",
+    })
+    ep_m22_registry = Episode(
+        episode_id="ep-mutation-m22-registry",
+        title="仅测试登记表有记录样例",
+        chapters=["第一章", "第二章"],
+        segments=copy.deepcopy(segments),
+        scopes=["clips"],
+    )
+    clip_mod.get_authorization_record = production_lookup
+    try:
+        production_none = get_authorization_record("ep-mutation-m22-registry", "S5-IP-020") is None
+        try:
+            generate_clips(ep_m22_registry)
+            registry_refused_prod = False
+        except AuthorizationError:
+            registry_refused_prod = True
+        try:
+            _build_clips(ep_m22_registry)
+            registry_refused_direct = False
+        except AuthorizationError:
+            registry_refused_direct = True
+    finally:
+        clip_mod.get_authorization_record = merged_lookup
+    ok = direct_noauth_refused and direct_bound_ok and production_none and registry_refused_prod and registry_refused_direct
+    results.append(("M15", ok))
+    print("M15: %s (direct no-auth refused=%s, direct bound via guard=%s, production lookup none=%s, registry refused via generate_clips=%s and via _build_clips=%s)" % (
+        "CAUGHT" if ok else "MISSED", direct_noauth_refused, direct_bound_ok, production_none, registry_refused_prod, registry_refused_direct))
 
     caught_count = sum(1 for _, ok in results if ok)
     print("MUTATION CHECK: %s (%d/%d caught)" % (

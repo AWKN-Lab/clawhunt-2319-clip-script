@@ -25,13 +25,16 @@ MAX_DURATION_S = 60
 # covers; a record for another project or episode is refused.
 PROJECT_CODE = "S5-IP-020"
 
-# Authorization lookup stub (M19). The trusted authorization query
+# Authorization lookup stub (M19, M22). The trusted authorization query
 # reads only the sample authorization records bound in
-# data/episodes.json (one per episode, M17) plus an in-process test
-# registry populated by tests, never transcript input: a caller
+# data/episodes.json (one per episode, M17), never transcript input: a caller
 # cannot authorize itself by stuffing an "authorization" field into
 # the episode dict (Episode.from_dict drops that field) or by passing
 # a boolean flag (no such parameter exists anywhere in the call path).
+# The in-process test registry (register_test_authorization_record)
+# is isolated from production: get_authorization_record() never reads
+# it; test records take effect only when test code explicitly injects
+# a merged lookup (get_test_authorization_record) into src.clips.
 # Production replaces this stub with a real authorization-service
 # call; the interface (episode_id, project) -> record or None and the
 # downstream require_authorization_record() check stay the same, and
@@ -46,6 +49,14 @@ def register_test_authorization_record(record: dict) -> dict:
     Only test code calls this, in-process; it never reads caller input
     or transcript data. Production records come from the data file (or,
     after integration, the real authorization service).
+    M22 isolation: the production lookup get_authorization_record()
+    never reads this registry. A test-registered record takes effect
+    only through the test injection path: test code patches
+    src.clips.get_authorization_record with a merged lookup that
+    consults get_test_authorization_record() first (see the
+    test_authorization_lookup fixture in tests/test_clip_script.py).
+    Calling generate_clips() / _build_clips() without that patch
+    ignores the registry entirely.
     """
     key = (record.get("episode_id"), record.get("project"))
     _TEST_AUTHORIZATION_RECORDS[key] = copy.deepcopy(record)
@@ -57,12 +68,36 @@ def clear_test_authorization_records() -> None:
     _TEST_AUTHORIZATION_RECORDS.clear()
 
 
-def get_authorization_record(episode_id, project=None) -> dict | None:
-    """Trusted authorization lookup stub (M19).
+def get_test_authorization_record(episode_id, project=None) -> dict | None:
+    """Test-only lookup: read ONLY the test registry (M22).
 
-    Returns the authorization record bound to this episode_id, or
-    None when no record exists for it. The record is looked up by
-    episode_id only; project binding is enforced by
+    Only test code calls this, via the test injection path (a merged
+    lookup patched into src.clips). The production entry
+    get_authorization_record() never calls this and never reads the
+    registry, so a test-registered record cannot authorize a
+    production call. The project argument is accepted for symmetry
+    with get_authorization_record(); project binding is enforced by
+    require_authorization_record(), not by this lookup.
+    """
+    for (reg_episode, _reg_project), reg_record in _TEST_AUTHORIZATION_RECORDS.items():
+        if reg_episode == episode_id:
+            return copy.deepcopy(reg_record)
+    return None
+
+
+def get_authorization_record(episode_id, project=None) -> dict | None:
+    """Trusted authorization lookup stub (M19, M22).
+
+    Production entry: reads ONLY the bound records in
+    data/episodes.json. It never reads the test registry
+    (_TEST_AUTHORIZATION_RECORDS): a record registered by
+    register_test_authorization_record() is invisible here, so test
+    data cannot authorize a production call. Test records take
+    effect only through the separate test injection path
+    (get_test_authorization_record() merged into a patched lookup
+    by test code). Returns the authorization record bound to this
+    episode_id, or None when no record exists for it. The record is
+    looked up by episode_id only; project binding is enforced by
     require_authorization_record(), not by this lookup, so a record
     for the wrong project is returned and then refused there with a
     project-mismatch error instead of silently vanishing.
@@ -76,11 +111,6 @@ def get_authorization_record(episode_id, project=None) -> dict | None:
                 break
     except (OSError, ValueError):
         record = None
-    if not isinstance(record, dict):
-        for (reg_episode, _reg_project), reg_record in _TEST_AUTHORIZATION_RECORDS.items():
-            if reg_episode == episode_id:
-                record = reg_record
-                break
     return copy.deepcopy(record) if isinstance(record, dict) else None
 
 # Raw desensitization placeholder markers (M11). These are the literal

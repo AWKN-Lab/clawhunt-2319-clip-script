@@ -12,14 +12,19 @@ Rules implemented here (from the platform task text):
 - title <= 20 chars, hook <= 18 chars, subtitle line <= 16 chars and
   verbatim from the transcript, cover_text <= 12 chars, why <= 30 chars.
 - Only runs when the authorized scopes contain "clips".
-- Only runs through the unified authorization entry (M17, M19):
-  generate_clips() fetches the authorization record from the trusted
-  lookup stub (guard.get_authorization_record, bound to this episode
-  and project) and validates it before episode.scopes is even read.
+- Only runs through the unified authorization entry (M17, M19, M22):
+  the authorization guard lives inside _build_clips() itself: it
+  fetches the authorization record from the trusted lookup stub
+  (guard.get_authorization_record, bound to this episode and
+  project) and validates it before episode.scopes is even read, so
+  generate_clips() and a direct call to _build_clips() go through
+  the same single guard. There is no unguarded path to generation:
+  the old internal entry _generate_clips_inner() always refuses.
   No caller-controlled authorization flag exists: there is no
-  authorization parameter on any entry point, and the internal
-  generator refuses every direct call. The record never comes from
-  transcript input (Episode.from_dict drops any "authorization" key).
+  authorization parameter on any entry point. The record never comes
+  from transcript input (Episode.from_dict drops any "authorization"
+  key). The test registry is isolated from production: the
+  production lookup never reads it (M22).
 - Branch choice uses chapters that can actually generate a >=30s
   window (M15), not chapters that merely exist.
 """
@@ -166,17 +171,16 @@ def generatable_windows(segments: list) -> list:
 def generate_clips(episode: Episode) -> dict:
     """Generate the clips JSON for one episode (L1 draft, review queue).
 
-    M17/M19: the single authorized entry. It takes no authorization
-    argument at all: the record is fetched from the trusted lookup
-    stub (get_authorization_record, bound to this episode and
-    project) and must pass require_authorization_record() before
-    episode.scopes is even read. Without a stub record, or with a
-    record for another episode/project, generation is refused. There
-    is no caller-controlled flag anywhere in this path.
+    M17/M19/M22: the single authorized entry. It takes no authorization
+    argument at all and adds no check of its own: the single guard
+    lives inside _build_clips(), which fetches the record from the
+    trusted lookup stub (get_authorization_record, bound to this
+    episode and project) and must pass require_authorization_record()
+    before episode.scopes is even read. Without a stub record, or with
+    a record for another episode/project, generation is refused. There
+    is no caller-controlled flag anywhere in this path, and no
+    unguarded internal path to generation.
     """
-    auth = get_authorization_record(episode.episode_id, PROJECT_CODE)
-    require_authorization_record(auth, episode_id=episode.episode_id, project=PROJECT_CODE)
-    ScopeGuard.require_clips_scope(episode.scopes)
     return _build_clips(episode)
 
 
@@ -185,8 +189,9 @@ def _generate_clips_inner(episode: Episode) -> dict:
 
     This name is kept only so the old bypass surface stays visibly
     refused: it takes no authorization flag and never generates. The
-    real implementation is _build_clips(), called solely by
-    generate_clips() after the authorization check passes.
+    real implementation is _build_clips(), whose own guard (M22)
+    refuses any direct call that carries no bound authorization
+    record.
     """
     raise AuthorizationError(
         "internal generation entry requires the unified authorization "
@@ -195,7 +200,21 @@ def _generate_clips_inner(episode: Episode) -> dict:
 
 
 def _build_clips(episode: Episode) -> dict:
-    """Internal generator. Called only by generate_clips() (M19)."""
+    """Internal generator, guarded (M22).
+
+    The authorization guard lives here, not only in generate_clips():
+    every caller, including a direct call to _build_clips(), must
+    pass the same lookup + require_authorization_record() + clips
+    scope check before any clip is built. A direct call for an
+    episode with a bound stub record passes the guard and generates
+    (the guard passed, not bypassed); a direct call with no record,
+    a wrong-episode/project record, or scopes lacking "clips" is
+    refused with AuthorizationError / ScopeNotAuthorizedError.
+    There is no unguarded path to generation left in this module.
+    """
+    auth = get_authorization_record(episode.episode_id, PROJECT_CODE)
+    require_authorization_record(auth, episode_id=episode.episode_id, project=PROJECT_CODE)
+    ScopeGuard.require_clips_scope(episode.scopes)
     eligible = episode.eligible_segments()
     by_chapter: dict = {}
     for seg in eligible:
