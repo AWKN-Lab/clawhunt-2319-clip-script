@@ -1,3 +1,64 @@
 # clawhunt-2319-clip-script
 
-ClawHunt #2319 (S5-IP-020) sample repository.
+ClawHunt #2319（S5-IP-020）样品仓库：会员空间平台 30–60 秒切片脚本生成提示词。
+
+## 内容
+
+- `prompts/ip.clips.v1.md` — 切片脚本生成提示词，版本号 ip.clips.v1，含 2 条虚构 few-shot 示例。
+- `src/clips.py` — 切片生成：每期 3 条切片，来自至少 2 个不同章节；时长取整段之和，落在 30–60 秒区间；起止落在整句边界。
+- `src/validate.py` — 输出校验：JSON Schema 限额加交叉检查（字幕逐字取自转写稿、章节数、敏感与占位符排除、时长等于段时长之和）。
+- `src/guard.py` — 时长守卫（30–60 秒外拒绝）、授权 scope 守卫（scopes 须含 clips）、统一脱敏入口（去掉敏感标记与脱敏占位符段落）。
+- `schema/clips.schema.json` — 输出 JSON Schema。
+- `data/episodes.json` — 5 期虚构样例转写稿（每期 3 章、18 段，含敏感标记与脱敏占位符各 1 处，用于验证排除逻辑）。
+- `data/sample_outputs/` — 5 期虚构样例的运行结果（每期 3 条切片）。
+- `scripts/generate_samples.py` — 重新生成 5 期样例输出。
+- `scripts/mutation_check.py` — 变异自证（8 个变异）。
+- `scripts/check_duration.py` — 时长守卫检查。
+- `tests/` — pytest 测试（每条验收标准至少 1 个测试）。
+
+## 运行
+
+```bash
+bash setup.sh   # pytest + 变异自证 + 时长守卫 + MANIFEST 核验
+```
+
+预期输出，最后一行：
+
+```
+SELFTEST: PASS
+```
+
+单项：
+
+```bash
+python3 -m pytest -q tests/            # 23 passed
+python3 scripts/mutation_check.py      # MUTATION CHECK: PASS (8/8 caught)
+python3 scripts/check_duration.py      # DURATION CHECK: PASS (15 clips, all 30-60s)
+python3 scripts/generate_samples.py    # 重新生成 5 期样例输出
+```
+
+Python 3.11+。若本机没有带 pytest 的解释器，`setup.sh` 会建 `.venv` 并安装 `requirements.txt`（只有 pytest）。
+
+## 规则（与任务原文一致）
+
+- 每期默认 3 条切片，尽量来自不同章节，至少 2 个不同章节。
+- title 不超过 20 字；hook 是开头 3 秒的钩子文案，不超过 18 字；target_duration_s 在 30–60 之间；subtitle_lines 每行不超过 16 字，文字取自原文，不改写观点；cover_text 不超过 12 字；why 不超过 30 字。
+- 不得选取有敏感标记或含脱敏占位符的段落；不得在句子中间开始或结束。
+- 只对授权 scopes 含 clips 的项目运行；输出作为 L1 草稿进入复核队列，员工确认后才交给剪辑，不得直接对外发送；AI 不计算金额；调用前经统一脱敏入口。
+
+## 生产接线点
+
+- 转写稿来源：把 `data/episodes.json` 的结构换成真实脱敏转写稿读取，`Episode.from_dict` 的字段形状不变。
+- 提示词调用：`src/prompt.py:render` 生成的提示词接大模型调用，返回的 JSON 再过 `src/validate.py:validate_output`；校验不过的输出进复核队列，不直接采用。
+- 脱敏入口：`src/guard.py:desensitize` 目前是桩，按统一脱敏入口的真实接口替换，接口形状不变。
+- 授权 scopes：`src/guard.py:ScopeGuard` 目前读样例数据的 scopes 字段，生产上接项目授权记录。
+
+## 已知限制
+
+- 样品用确定性规则生成切片（窗口搜索加字段截取），不是大模型调用；提示词文件本身可直接用于大模型，生成结果须再过同一套校验。
+- 字幕行按 16 字切分原文，是逐字子串，不改写观点，但切分点可能落在词中间；生产上如需按词切分，在 `split_subtitle_lines` 里加分词，不断言。
+- 时长是各段标注时长之和，未做真实音频对齐；生产上以实际剪辑时长复核为准。
+
+## 数据
+
+全部样例与评测数据均为虚构，不含真实个人信息、企业信息与客户名称。

@@ -1,0 +1,808 @@
+{
+  "episodes": [
+    {
+      "episode_id": "ep01",
+      "title": "从场地到平台",
+      "chapters": [
+        "开场白",
+        "转型思路",
+        "落地动作"
+      ],
+      "segments": [
+        {
+          "seq": 1,
+          "chapter": "开场白",
+          "text": "今天聊聊会员空间从场地运营转向平台连接的真实过程。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 2,
+          "chapter": "开场白",
+          "text": "一百家会员企业聚在一起，资源对接才有了规模效应。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 3,
+          "chapter": "开场白",
+          "text": "最开始我们只提供工位，后来发现企业更需要订单和客户。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 4,
+          "chapter": "开场白",
+          "text": "转型的第一步，是把散落在各处的会员需求收拢成一张表。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 5,
+          "chapter": "开场白",
+          "text": "这张表看起来普通，却是后来所有对接工作的起点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 6,
+          "chapter": "开场白",
+          "text": "今天这期内容，就从这张需求表开始讲起。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 7,
+          "chapter": "转型思路",
+          "text": "会员提出需求之后，我们先做一轮核对，确认真实紧急程度。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 8,
+          "chapter": "转型思路",
+          "text": "核对完的需求会进入资源库，按行业和区域打上标签。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 9,
+          "chapter": "转型思路",
+          "text": "这家会员企业的内部报价单不适合公开讨论。",
+          "duration_s": 11,
+          "sensitive": true,
+          "placeholder": false
+        },
+        {
+          "seq": 10,
+          "chapter": "转型思路",
+          "text": "每周三下午是固定的对接会，需求方和资源方面对面聊。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 11,
+          "chapter": "转型思路",
+          "text": "对接会不是走过场，每一场都要有明确的下一步动作。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 12,
+          "chapter": "转型思路",
+          "text": "没有下一步的对接，等于没有发生过。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 13,
+          "chapter": "落地动作",
+          "text": "第一单对接成功之后，我们把整个过程写成了标准动作。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 14,
+          "chapter": "落地动作",
+          "text": "标准动作只有三步，但每一步都有检查点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 15,
+          "chapter": "落地动作",
+          "text": "复盘会上大家提了一个问题，需求方的反馈没有闭环。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 16,
+          "chapter": "落地动作",
+          "text": "于是我们在流程里加了一个回访节点，七天内必须回访。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 17,
+          "chapter": "落地动作",
+          "text": "回访的结果会写回资源库，作为下一次匹配的依据。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 18,
+          "chapter": "落地动作",
+          "text": "三个月下来，对接成功率比一开始提高了一倍还多。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        }
+      ],
+      "scopes": [
+        "clips",
+        "transcript"
+      ],
+      "golden_quotes": [
+        "一百家会员企业聚在一起，资源对接才有了规模效应。"
+      ]
+    },
+    {
+      "episode_id": "ep02",
+      "title": "会员企业的第一单",
+      "chapters": [
+        "需求来了",
+        "对接现场",
+        "复盘总结"
+      ],
+      "segments": [
+        {
+          "seq": 1,
+          "chapter": "需求来了",
+          "text": "会员提出需求之后，我们先做一轮核对，确认真实紧急程度。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 2,
+          "chapter": "需求来了",
+          "text": "核对完的需求会进入资源库，按行业和区域打上标签。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 3,
+          "chapter": "需求来了",
+          "text": "标签打得越细，后面对接的命中率就越高。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 4,
+          "chapter": "需求来了",
+          "text": "每周三下午是固定的对接会，需求方和资源方面对面聊。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 5,
+          "chapter": "需求来了",
+          "text": "转写稿这里有一处[已脱敏]标记，生成时必须跳过。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": true
+        },
+        {
+          "seq": 6,
+          "chapter": "需求来了",
+          "text": "没有下一步的对接，等于没有发生过。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 7,
+          "chapter": "对接现场",
+          "text": "第一单对接成功之后，我们把整个过程写成了标准动作。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 8,
+          "chapter": "对接现场",
+          "text": "标准动作只有三步，但每一步都有检查点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 9,
+          "chapter": "对接现场",
+          "text": "复盘会上大家提了一个问题，需求方的反馈没有闭环。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 10,
+          "chapter": "对接现场",
+          "text": "于是我们在流程里加了一个回访节点，七天内必须回访。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 11,
+          "chapter": "对接现场",
+          "text": "回访的结果会写回资源库，作为下一次匹配的依据。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 12,
+          "chapter": "对接现场",
+          "text": "三个月下来，对接成功率比一开始提高了一倍还多。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 13,
+          "chapter": "复盘总结",
+          "text": "今天聊聊会员空间从场地运营转向平台连接的真实过程。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 14,
+          "chapter": "复盘总结",
+          "text": "一百家会员企业聚在一起，资源对接才有了规模效应。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 15,
+          "chapter": "复盘总结",
+          "text": "最开始我们只提供工位，后来发现企业更需要订单和客户。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 16,
+          "chapter": "复盘总结",
+          "text": "转型的第一步，是把散落在各处的会员需求收拢成一张表。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 17,
+          "chapter": "复盘总结",
+          "text": "这张表看起来普通，却是后来所有对接工作的起点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 18,
+          "chapter": "复盘总结",
+          "text": "今天这期内容，就从这张需求表开始讲起。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        }
+      ],
+      "scopes": [
+        "clips",
+        "transcript"
+      ],
+      "golden_quotes": []
+    },
+    {
+      "episode_id": "ep03",
+      "title": "空间运营的日常",
+      "chapters": [
+        "早会十五分钟",
+        "巡场与响应",
+        "晚上清工单"
+      ],
+      "segments": [
+        {
+          "seq": 1,
+          "chapter": "早会十五分钟",
+          "text": "每天早上九点，运营团队先开十五分钟的站会。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 2,
+          "chapter": "早会十五分钟",
+          "text": "站会上只说三件事，昨天做了什么，今天做什么，有什么卡点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 3,
+          "chapter": "早会十五分钟",
+          "text": "巡场是每天的固定动作，设施问题不过夜。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 4,
+          "chapter": "早会十五分钟",
+          "text": "会员在小程序上提的需求，两小时内必须有人响应。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 5,
+          "chapter": "早会十五分钟",
+          "text": "响应不等于解决，但一定要让会员知道有人在跟进。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 6,
+          "chapter": "早会十五分钟",
+          "text": "晚上闭馆之前，值班同事会把当天的工单再清一遍。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 7,
+          "chapter": "巡场与响应",
+          "text": "找资源之前，先想清楚会员真正缺的是什么。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 8,
+          "chapter": "巡场与响应",
+          "text": "有时候缺的不是资金，而是一个靠谱的供应商名单。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 9,
+          "chapter": "巡场与响应",
+          "text": "我们把合作过的供应商按交付质量排了个序。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 10,
+          "chapter": "巡场与响应",
+          "text": "排序的依据是真实的合作记录，不是广告。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 11,
+          "chapter": "巡场与响应",
+          "text": "搭桥梁的工作看起来慢，但每搭一座都能反复用。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 12,
+          "chapter": "巡场与响应",
+          "text": "资源库越用越厚，这就是平台的价值所在。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 13,
+          "chapter": "晚上清工单",
+          "text": "小程序上线第一周，收到了一百多条会员反馈。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 14,
+          "chapter": "晚上清工单",
+          "text": "这家会员企业的内部报价单不适合公开讨论。",
+          "duration_s": 9,
+          "sensitive": true,
+          "placeholder": false
+        },
+        {
+          "seq": 15,
+          "chapter": "晚上清工单",
+          "text": "我们把最常用的三个入口提到了首页最显眼的位置。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 16,
+          "chapter": "晚上清工单",
+          "text": "改版之后，会员找到服务的平均时间缩短了一半。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 17,
+          "chapter": "晚上清工单",
+          "text": "每一次迭代只改三件事，改完立刻看数据。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 18,
+          "chapter": "晚上清工单",
+          "text": "数据不动的改动，下一次迭代就回滚。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        }
+      ],
+      "scopes": [
+        "clips",
+        "transcript"
+      ],
+      "golden_quotes": [
+        "站会上只说三件事，昨天做了什么，今天做什么，有什么卡点。"
+      ]
+    },
+    {
+      "episode_id": "ep04",
+      "title": "产业对接怎么做",
+      "chapters": [
+        "先想清楚缺什么",
+        "搭桥梁",
+        "让资源库变厚"
+      ],
+      "segments": [
+        {
+          "seq": 1,
+          "chapter": "先想清楚缺什么",
+          "text": "找资源之前，先想清楚会员真正缺的是什么。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 2,
+          "chapter": "先想清楚缺什么",
+          "text": "有时候缺的不是资金，而是一个靠谱的供应商名单。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 3,
+          "chapter": "先想清楚缺什么",
+          "text": "我们把合作过的供应商按交付质量排了个序。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 4,
+          "chapter": "先想清楚缺什么",
+          "text": "排序的依据是真实的合作记录，不是广告。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 5,
+          "chapter": "先想清楚缺什么",
+          "text": "搭桥梁的工作看起来慢，但每搭一座都能反复用。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 6,
+          "chapter": "先想清楚缺什么",
+          "text": "资源库越用越厚，这就是平台的价值所在。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 7,
+          "chapter": "搭桥梁",
+          "text": "小程序上线第一周，收到了一百多条会员反馈。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 8,
+          "chapter": "搭桥梁",
+          "text": "反馈里排第一的不是功能缺失，而是找不到入口。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 9,
+          "chapter": "搭桥梁",
+          "text": "我们把最常用的三个入口提到了首页最显眼的位置。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 10,
+          "chapter": "搭桥梁",
+          "text": "转写稿这里有一处[已脱敏]标记，生成时必须跳过。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": true
+        },
+        {
+          "seq": 11,
+          "chapter": "搭桥梁",
+          "text": "每一次迭代只改三件事，改完立刻看数据。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 12,
+          "chapter": "搭桥梁",
+          "text": "数据不动的改动，下一次迭代就回滚。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 13,
+          "chapter": "让资源库变厚",
+          "text": "会员提出需求之后，我们先做一轮核对，确认真实紧急程度。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 14,
+          "chapter": "让资源库变厚",
+          "text": "核对完的需求会进入资源库，按行业和区域打上标签。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 15,
+          "chapter": "让资源库变厚",
+          "text": "标签打得越细，后面对接的命中率就越高。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 16,
+          "chapter": "让资源库变厚",
+          "text": "每周三下午是固定的对接会，需求方和资源方面对面聊。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 17,
+          "chapter": "让资源库变厚",
+          "text": "对接会不是走过场，每一场都要有明确的下一步动作。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 18,
+          "chapter": "让资源库变厚",
+          "text": "没有下一步的对接，等于没有发生过。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        }
+      ],
+      "scopes": [
+        "clips",
+        "transcript"
+      ],
+      "golden_quotes": []
+    },
+    {
+      "episode_id": "ep05",
+      "title": "小程序会员端",
+      "chapters": [
+        "上线第一周",
+        "入口改版",
+        "迭代三件事"
+      ],
+      "segments": [
+        {
+          "seq": 1,
+          "chapter": "上线第一周",
+          "text": "小程序上线第一周，收到了一百多条会员反馈。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 2,
+          "chapter": "上线第一周",
+          "text": "反馈里排第一的不是功能缺失，而是找不到入口。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 3,
+          "chapter": "上线第一周",
+          "text": "我们把最常用的三个入口提到了首页最显眼的位置。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 4,
+          "chapter": "上线第一周",
+          "text": "改版之后，会员找到服务的平均时间缩短了一半。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 5,
+          "chapter": "上线第一周",
+          "text": "每一次迭代只改三件事，改完立刻看数据。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 6,
+          "chapter": "上线第一周",
+          "text": "数据不动的改动，下一次迭代就回滚。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 7,
+          "chapter": "入口改版",
+          "text": "今天聊聊会员空间从场地运营转向平台连接的真实过程。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 8,
+          "chapter": "入口改版",
+          "text": "一百家会员企业聚在一起，资源对接才有了规模效应。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 9,
+          "chapter": "入口改版",
+          "text": "最开始我们只提供工位，后来发现企业更需要订单和客户。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 10,
+          "chapter": "入口改版",
+          "text": "转型的第一步，是把散落在各处的会员需求收拢成一张表。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 11,
+          "chapter": "入口改版",
+          "text": "这张表看起来普通，却是后来所有对接工作的起点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 12,
+          "chapter": "入口改版",
+          "text": "今天这期内容，就从这张需求表开始讲起。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 13,
+          "chapter": "迭代三件事",
+          "text": "每天早上九点，运营团队先开十五分钟的站会。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 14,
+          "chapter": "迭代三件事",
+          "text": "站会上只说三件事，昨天做了什么，今天做什么，有什么卡点。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 15,
+          "chapter": "迭代三件事",
+          "text": "巡场是每天的固定动作，设施问题不过夜。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 16,
+          "chapter": "迭代三件事",
+          "text": "会员在小程序上提的需求，两小时内必须有人响应。",
+          "duration_s": 10,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 17,
+          "chapter": "迭代三件事",
+          "text": "响应不等于解决，但一定要让会员知道有人在跟进。",
+          "duration_s": 9,
+          "sensitive": false,
+          "placeholder": false
+        },
+        {
+          "seq": 18,
+          "chapter": "迭代三件事",
+          "text": "晚上闭馆之前，值班同事会把当天的工单再清一遍。",
+          "duration_s": 11,
+          "sensitive": false,
+          "placeholder": false
+        }
+      ],
+      "scopes": [
+        "clips",
+        "transcript"
+      ],
+      "golden_quotes": []
+    }
+  ]
+}
