@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from src import clips as clip_mod
-from src.clips import build_clip, generate_clips
+from src.clips import _generate_clips_inner, build_clip, generate_clips, generatable_windows
 from src.guard import (
     AuthorizationError,
     ScopeGuard,
@@ -30,6 +30,7 @@ from src.prompt import PROMPT_VERSION, count_few_shot_examples, load_template, r
 from src.validate import (
     clip_primary_chapter,
     distinct_primary_chapters,
+    find_duplicate_clip_ranges,
     validate_output,
     validate_schema_file,
     validate_with_schema,
@@ -249,6 +250,17 @@ def test_generation_is_deterministic(episodes):
 
 # ---- M8: subtitle check is bound to the clip's own seq range ----
 
+def _authorization(episode_id: str) -> dict:
+    """Compliant project authorization record bound to one episode (M17)."""
+    return {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": ["clips"],
+        "episode_id": episode_id,
+        "project": "S5-IP-020",
+    }
+
+
 def _two_chapter_episode():
     from src.models import Episode, Segment
 
@@ -262,6 +274,36 @@ def _two_chapter_episode():
         chapters=["第一章", "第二章"],
         segments=segments,
         scopes=["clips"],
+        authorization=_authorization("ep-two-chapter"),
+    )
+
+
+def _short_third_chapter_episode():
+    """Third chapter exists but holds only 20s (M15).
+
+    Chapters 1-2 have 6 x 10s segments each; chapter 3 has 2 x 10s
+    segments (20s total), so it exists but can generate no >=30s
+    window. Generation must still yield 3 legal clips from the
+    first two chapters.
+    """
+    from src.models import Episode, Segment
+
+    segments = []
+    for seq in range(1, 15):
+        if seq <= 6:
+            chapter = "第一章"
+        elif seq <= 12:
+            chapter = "第二章"
+        else:
+            chapter = "第三章"
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    return Episode(
+        episode_id="ep-short-third",
+        title="第三章不足30秒样例",
+        chapters=["第一章", "第二章", "第三章"],
+        segments=segments,
+        scopes=["clips"],
+        authorization=_authorization("ep-short-third"),
     )
 
 
@@ -432,3 +474,121 @@ def test_m11_l1_gate_blocks_invalid_draft_and_passes_valid(episode_by_id):
     bad = copy.deepcopy(out)
     del bad["clips"][0]["title"]
     assert l1_review_gate(bad, ep) != []
+
+
+# ---- M14: duplicate (start_seq, end_seq) ranges are rejected ----
+
+def test_m14_duplicate_clip_range_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    # A, A, B: clip 1 repeats clip 0's exact range (durations and
+    # subtitles copied so the range itself is the only violation).
+    bad["clips"][1]["start_seq"] = out["clips"][0]["start_seq"]
+    bad["clips"][1]["end_seq"] = out["clips"][0]["end_seq"]
+    bad["clips"][1]["target_duration_s"] = out["clips"][0]["target_duration_s"]
+    bad["clips"][1]["subtitle_lines"] = out["clips"][0]["subtitle_lines"]
+    assert find_duplicate_clip_ranges(bad) == [
+        (out["clips"][0]["start_seq"], out["clips"][0]["end_seq"], 2)
+    ]
+    errors = validate_output(bad, ep)
+    assert errors != []
+    assert any("duplicate" in e for e in errors), errors
+
+
+def test_m14_distinct_clip_ranges_pass(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    assert find_duplicate_clip_ranges(out) == []
+    assert validate_output(out, ep) == []
+
+
+# ---- M15: branch choice uses generatable windows, not chapter existence ----
+
+def test_m15_short_third_chapter_still_generates_from_first_two():
+    ep = _short_third_chapter_episode()
+    ch3 = [s for s in ep.segments if s.chapter == "第三章"]
+    assert sum(s.duration_s for s in ch3) == 20
+    assert generatable_windows(ch3) == []
+    out = generate_clips(ep)
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+    assert distinct_primary_chapters(out, ep) == {"第一章", "第二章"}
+    # No clip touches the short third chapter.
+    assert all(clip["end_seq"] <= 12 for clip in out["clips"])
+    for clip in out["clips"]:
+        assert 30 <= clip["target_duration_s"] <= 60
+
+
+def test_m15_window_count_drives_branch():
+    ep = _short_third_chapter_episode()
+    by_chapter = {}
+    for seg in ep.eligible_segments():
+        by_chapter.setdefault(seg.chapter, []).append(seg)
+    assert len(generatable_windows(by_chapter["第一章"])) == 2
+    assert len(generatable_windows(by_chapter["第二章"])) == 2
+    assert generatable_windows(by_chapter["第三章"]) == []
+
+
+# ---- M16: schema failure returns immediately, no semantic checks ----
+
+def test_m16_integer_subtitle_lines_reports_schema_only(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["subtitle_lines"] = 123
+    errors = validate_output(bad, ep)  # must not raise
+    assert errors != []
+    assert all(e.startswith("schema:") for e in errors), errors
+    assert any("subtitle_lines" in e for e in errors), errors
+
+
+def test_m16_schema_failure_skips_semantic_checks(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["subtitle_lines"] = 123
+    # A semantic violation (raw placeholder) that the old code would
+    # also report after the schema failure; fail-fast must hide it.
+    bad["clips"][0]["why"] = "这段含[已脱敏]标记"
+    errors = validate_output(bad, ep)
+    assert errors != []
+    assert all(e.startswith("schema:") for e in errors), errors
+    assert not any("placeholder" in e for e in errors), errors
+
+
+# ---- M17: unified authorization entry with project identity binding ----
+
+def test_m17_generate_without_authorization_record_rejected(episode_by_id):
+    ep = copy.deepcopy(episode_by_id["ep05"])
+    ep.authorization = None  # scopes still contain "clips": not enough
+    assert "clips" in ep.scopes
+    with pytest.raises(AuthorizationError):
+        generate_clips(ep)
+
+
+def test_m17_authorization_episode_mismatch_rejected(episode_by_id):
+    ep = copy.deepcopy(episode_by_id["ep05"])
+    wrong_episode = _authorization("ep99")
+    with pytest.raises(AuthorizationError):
+        generate_clips(ep, authorization=wrong_episode)
+    wrong_project = _authorization("ep05")
+    wrong_project["project"] = "S5-IP-999"
+    with pytest.raises(AuthorizationError):
+        generate_clips(ep, authorization=wrong_project)
+
+
+def test_m17_authorization_record_passes(episode_by_id):
+    ep = copy.deepcopy(episode_by_id["ep05"])
+    ep.authorization = None
+    out = generate_clips(ep, authorization=_authorization("ep05"))
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+
+
+def test_m17_bypass_internal_generation_blocked(episode_by_id):
+    ep = episode_by_id["ep05"]
+    with pytest.raises(AuthorizationError):
+        _generate_clips_inner(ep)
+    with pytest.raises(AuthorizationError):
+        _generate_clips_inner(ep, _authorized=False)

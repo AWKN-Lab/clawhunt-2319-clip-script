@@ -18,6 +18,11 @@ Checks (each returns an error string; empty list means valid):
   its start_seq; repeating one clip, or one cross-chapter clip, cannot
   inflate the count.
 - no clip range contains a sensitive-marked or placeholder segment.
+- no two clips share the same start/end seq range (M14): repeating
+  one clip cannot pass as two clips.
+- Schema failure returns immediately (M16): when the schema check
+  fails, no semantic check runs afterwards, so a malformed field
+  (e.g. subtitle_lines as an integer) can never crash the validator.
 - clip boundaries sit on segment boundaries (start/end seqs exist).
 - no raw desensitization placeholder survives into the output (M11):
   output fields are scanned for raw placeholder markers before
@@ -186,10 +191,39 @@ def distinct_primary_chapters(output: dict, episode) -> set:
     return chapters
 
 
+def find_duplicate_clip_ranges(output: dict) -> list:
+    """Repeated (start_seq, end_seq) ranges across clips (M14).
+
+    Returns a list of (start, end, count) for ranges that appear more
+    than once. A, A, B is not two chapters' worth of clips: the
+    repeated A counts once, so the output must be rejected.
+    """
+    counts: dict = {}
+    clips = output.get("clips")
+    if isinstance(clips, list):
+        for clip in clips:
+            if not isinstance(clip, dict):
+                continue
+            start, end = clip.get("start_seq"), clip.get("end_seq")
+            if (
+                isinstance(start, int) and not isinstance(start, bool)
+                and isinstance(end, int) and not isinstance(end, bool)
+            ):
+                key = (start, end)
+                counts[key] = counts.get(key, 0) + 1
+    return [(s, e, n) for (s, e), n in sorted(counts.items()) if n > 1]
+
+
 def validate_output(output: dict, episode) -> list:
     errors = []
     # M10: the schema file is actually executed on every call.
-    errors.extend("schema: " + e for e in validate_with_schema(output))
+    # M16: fail fast. A non-empty schema error list is returned at
+    # once; no semantic check runs afterwards, so a malformed field
+    # (e.g. subtitle_lines given as an integer) cannot crash the
+    # validator or leak confusing follow-on errors.
+    schema_errors = validate_with_schema(output)
+    if schema_errors:
+        return ["schema: " + e for e in schema_errors]
     # M11: raw placeholder markers must not survive into the output.
     for field, marker in find_raw_placeholders(output):
         errors.append("output field %s contains raw placeholder %r" % (field, marker))
@@ -199,6 +233,11 @@ def validate_output(output: dict, episode) -> list:
     if not isinstance(clips, list) or len(clips) != 3:
         errors.append("clips must be a list of exactly 3 items, got %r" % (len(clips) if isinstance(clips, list) else clips,))
         return errors
+    # M14: the same (start_seq, end_seq) range twice is a failure,
+    # even when the two copies sit in different chapters on paper:
+    # A, A, B is one repeated clip plus one clip, not three clips.
+    for start, end, count in find_duplicate_clip_ranges(output):
+        errors.append("duplicate clip range %r-%r appears %d times" % (start, end, count))
     by_seq = {s.seq: s for s in episode.segments}
     for idx, clip in enumerate(clips):
         tag = "clips[%d]" % idx

@@ -160,7 +160,16 @@
       ],
       "golden_quotes": [
         "一百家会员企业聚在一起，资源对接才有了规模效应。"
-      ]
+      ],
+      "authorization": {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": [
+          "clips"
+        ],
+        "episode_id": "ep01",
+        "project": "S5-IP-020"
+      }
     },
     {
       "episode_id": "ep02",
@@ -320,7 +329,16 @@
         "clips",
         "transcript"
       ],
-      "golden_quotes": []
+      "golden_quotes": [],
+      "authorization": {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": [
+          "clips"
+        ],
+        "episode_id": "ep02",
+        "project": "S5-IP-020"
+      }
     },
     {
       "episode_id": "ep03",
@@ -482,7 +500,16 @@
       ],
       "golden_quotes": [
         "站会上只说三件事，昨天做了什么，今天做什么，有什么卡点。"
-      ]
+      ],
+      "authorization": {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": [
+          "clips"
+        ],
+        "episode_id": "ep03",
+        "project": "S5-IP-020"
+      }
     },
     {
       "episode_id": "ep04",
@@ -642,7 +669,16 @@
         "clips",
         "transcript"
       ],
-      "golden_quotes": []
+      "golden_quotes": [],
+      "authorization": {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": [
+          "clips"
+        ],
+        "episode_id": "ep04",
+        "project": "S5-IP-020"
+      }
     },
     {
       "episode_id": "ep05",
@@ -802,7 +838,16 @@
         "clips",
         "transcript"
       ],
-      "golden_quotes": []
+      "golden_quotes": [],
+      "authorization": {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": [
+          "clips"
+        ],
+        "episode_id": "ep05",
+        "project": "S5-IP-020"
+      }
     }
   ]
 }

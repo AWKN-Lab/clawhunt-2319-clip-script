@@ -20,9 +20,20 @@ M7: schema validation skipped -> an output with a wrong prompt_version
     and a missing hook; the validator must flag it (AC1).
 M8: scope check removed -> generation for a project whose scopes lack
     "clips"; the scope guard must refuse.
+M9 (M14): duplicate-range check removed -> A, A, B with the same
+    (start_seq, end_seq) twice; the validator must flag the duplicate.
+M10 (M15): window-based branch removed -> an episode whose third
+    chapter exists but holds only 20s; generation must still yield 3
+    legal clips from the first two chapters.
+M11 (M16): schema fail-fast removed -> subtitle_lines given as an
+    integer plus a raw placeholder; the validator must return schema
+    errors only, without raising and without semantic follow-ons.
+M12 (M17): authorization entry removed -> generation with no
+    authorization record, and with a record for another project;
+    both must be refused.
 
 Run: python3 scripts/mutation_check.py
-Exit 0 only if all 8 mutations are caught.
+Exit 0 only if all 12 mutations are caught.
 """
 from __future__ import annotations
 
@@ -34,10 +45,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.clips import generate_clips  # noqa: E402
-from src.guard import ScopeNotAuthorizedError, check_duration  # noqa: E402
-from src.models import Episode  # noqa: E402
-from src.validate import validate_output  # noqa: E402
+from src.clips import _generate_clips_inner, generate_clips  # noqa: E402
+from src.guard import AuthorizationError, ScopeNotAuthorizedError, check_duration  # noqa: E402
+from src.models import Episode, Segment  # noqa: E402
+from src.validate import find_duplicate_clip_ranges, validate_output  # noqa: E402
 
 
 def load_episodes() -> list:
@@ -122,6 +133,90 @@ def main() -> int:
     except ScopeNotAuthorizedError:
         results.append(("M8", True))
         print("M8: CAUGHT (generation refused without clips scope)")
+
+    # M9 (M14): A, A, B with a repeated (start_seq, end_seq) range.
+    bad = copy.deepcopy(base)
+    bad["clips"][1]["start_seq"] = base["clips"][0]["start_seq"]
+    bad["clips"][1]["end_seq"] = base["clips"][0]["end_seq"]
+    bad["clips"][1]["target_duration_s"] = base["clips"][0]["target_duration_s"]
+    bad["clips"][1]["subtitle_lines"] = base["clips"][0]["subtitle_lines"]
+    dupes = find_duplicate_clip_ranges(bad)
+    errors = validate_output(bad, clean_ep)
+    ok = bool(dupes) and any("duplicate" in e for e in errors)
+    results.append(("M9", ok))
+    print("M9: %s (duplicate range %s, validator errors %s)" % (
+        "CAUGHT" if ok else "MISSED", dupes, errors[:1]))
+
+    # M10 (M15): third chapter exists but holds only 20s (< 30s).
+    segments = []
+    for seq in range(1, 15):
+        chapter = "第一章" if seq <= 6 else ("第二章" if seq <= 12 else "第三章")
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    ep_short = Episode(
+        episode_id="ep-short-third",
+        title="第三章不足30秒样例",
+        chapters=["第一章", "第二章", "第三章"],
+        segments=segments,
+        scopes=["clips"],
+        authorization={
+            "source": "project_authorization_record",
+            "granted_by": "核心团队",
+            "scopes": ["clips"],
+            "episode_id": "ep-short-third",
+            "project": "S5-IP-020",
+        },
+    )
+    try:
+        out_short = generate_clips(ep_short)
+        ok = len(out_short["clips"]) == 3 and validate_output(out_short, ep_short) == []
+    except Exception as exc:  # noqa: BLE001 - a raise here is a miss
+        ok = False
+        print("M10: generation raised %r" % (exc,))
+    results.append(("M10", ok))
+    print("M10: %s (short third chapter still yields 3 legal clips)" % (
+        "CAUGHT" if ok else "MISSED"))
+
+    # M11 (M16): subtitle_lines as an integer, plus a raw placeholder
+    # that semantic checks would also flag. Caught only when the
+    # validator returns schema errors alone, without raising.
+    bad = copy.deepcopy(base)
+    bad["clips"][0]["subtitle_lines"] = 123
+    bad["clips"][0]["why"] = "这段含[已脱敏]标记"
+    try:
+        errors = validate_output(bad, clean_ep)
+        ok = bool(errors) and all(e.startswith("schema:") for e in errors)
+    except Exception as exc:  # noqa: BLE001 - a raise here is a miss
+        ok = False
+        print("M11: validator raised %r" % (exc,))
+    results.append(("M11", ok))
+    print("M11: %s (schema failure returns schema-only errors)" % (
+        "CAUGHT" if ok else "MISSED"))
+
+    # M12 (M17): no authorization record, and a record for another
+    # project; both must be refused, as must a direct internal call.
+    ep_noauth = copy.deepcopy(clean_ep)
+    ep_noauth.authorization = None
+    wrong_project = {
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": ["clips"],
+        "episode_id": clean_ep.episode_id,
+        "project": "S5-IP-999",
+    }
+    refused = 0
+    for attempt in (
+        lambda: generate_clips(ep_noauth),
+        lambda: generate_clips(clean_ep, authorization=wrong_project),
+        lambda: _generate_clips_inner(clean_ep),
+    ):
+        try:
+            attempt()
+        except AuthorizationError:
+            refused += 1
+    ok = refused == 3
+    results.append(("M12", ok))
+    print("M12: %s (%d/3 unauthorized attempts refused)" % (
+        "CAUGHT" if ok else "MISSED", refused))
 
     caught_count = sum(1 for _, ok in results if ok)
     print("MUTATION CHECK: %s (%d/%d caught)" % (

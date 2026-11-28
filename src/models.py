@@ -36,6 +36,10 @@ class Episode:
     segments: list
     scopes: list = field(default_factory=list)
     golden_quotes: list = field(default_factory=list)
+    # Trusted project authorization record (M17): the record that
+    # authorizes this episode. Sample scopes alone are not
+    # authorization; generate_clips() refuses an episode without one.
+    authorization: dict | None = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Episode":
@@ -46,6 +50,7 @@ class Episode:
             segments=[Segment.from_dict(s) for s in raw["segments"]],
             scopes=list(raw.get("scopes", [])),
             golden_quotes=list(raw.get("golden_quotes", [])),
+            authorization=raw.get("authorization"),
         )
 
     def transcript_text(self) -> str:

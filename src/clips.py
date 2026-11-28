@@ -12,10 +12,22 @@ Rules implemented here (from the platform task text):
 - title <= 20 chars, hook <= 18 chars, subtitle line <= 16 chars and
   verbatim from the transcript, cover_text <= 12 chars, why <= 30 chars.
 - Only runs when the authorized scopes contain "clips".
+- Only runs through the unified authorization entry (M17):
+  generate_clips() first validates a project authorization record
+  bound to this episode and project; the record, not the sample
+  scopes field, is the authorization.
+- Branch choice uses chapters that can actually generate a >=30s
+  window (M15), not chapters that merely exist.
 """
 from __future__ import annotations
 
-from src.guard import ScopeGuard, check_duration
+from src.guard import (
+    PROJECT_CODE,
+    AuthorizationError,
+    ScopeGuard,
+    check_duration,
+    require_authorization_record,
+)
 from src.models import Clip, Episode
 from src.prompt import PROMPT_VERSION
 
@@ -136,17 +148,56 @@ def _small_windows(segments: list) -> list:
     return windows
 
 
-def generate_clips(episode: Episode) -> dict:
-    """Generate the clips JSON for one episode (L1 draft, review queue)."""
+def generatable_windows(segments: list) -> list:
+    """Non-overlapping >=30s windows a chapter can actually yield (M15).
+
+    A chapter that merely exists (has eligible segments) but cannot
+    form even one 30-60s window yields an empty list: existence is not
+    generatability, and the branch choice below must use this count.
+    """
+    return _small_windows(segments)
+
+
+def generate_clips(episode: Episode, authorization: dict | None = None) -> dict:
+    """Generate the clips JSON for one episode (L1 draft, review queue).
+
+    M17: the single authorized entry. The caller's authorization
+    record (explicit argument, else the episode's own record) must
+    pass require_authorization_record() bound to this episode and
+    project before episode.scopes is even read; without a record, or
+    with a record for another episode/project, generation is refused.
+    Direct calls to the internal generator bypass nothing: it refuses
+    unless the entry point has already authorized the call.
+    """
+    auth = authorization if authorization is not None else getattr(episode, "authorization", None)
+    require_authorization_record(auth, episode_id=episode.episode_id, project=PROJECT_CODE)
     ScopeGuard.require_clips_scope(episode.scopes)
+    return _generate_clips_inner(episode, _authorized=True)
+
+
+def _generate_clips_inner(episode: Episode, _authorized: bool = False) -> dict:
+    """Internal generator. Refuses direct (unauthorized) calls (M17)."""
+    if not _authorized:
+        raise AuthorizationError(
+            "internal generation entry requires the unified authorization "
+            "entry (generate_clips); calling it directly is refused"
+        )
     eligible = episode.eligible_segments()
     by_chapter: dict = {}
     for seg in eligible:
         by_chapter.setdefault(seg.chapter, []).append(seg)
-    usable_chapters = [c for c in episode.chapters if by_chapter.get(c)]
+    # M15: branch on chapters that can actually generate a window,
+    # not on chapters that merely exist. A chapter with eligible
+    # segments but no >=30s window (e.g. only 20s of segments) does
+    # not count toward the one-clip-per-chapter branch.
+    windows_per_chapter = {
+        chapter: generatable_windows(by_chapter.get(chapter, []))
+        for chapter in episode.chapters
+    }
+    window_chapters = [c for c in episode.chapters if windows_per_chapter.get(c)]
     clips = []
     used_chapters = []
-    if len(usable_chapters) >= 3:
+    if len(window_chapters) >= 3:
         for chapter in episode.chapters:
             if len(clips) >= CLIPS_PER_EPISODE:
                 break
@@ -156,17 +207,18 @@ def generate_clips(episode: Episode) -> dict:
             clips.append(build_clip(window, chapter))
             used_chapters.append(chapter)
     else:
-        # M9: only 2 usable chapters is legal. Take one small window
-        # from each chapter first, then a second window, round-robin,
-        # so the 3 clips still span 2 different chapters.
+        # M9/M15: fewer than 3 window-bearing chapters is legal. Take
+        # one small window from each window-bearing chapter first,
+        # then a second window, round-robin, so the 3 clips still span
+        # at least 2 different chapters. Chapters without a window
+        # contribute nothing and are never waited on.
         per_chapter = {
-            chapter: _small_windows(by_chapter.get(chapter, []))
-            for chapter in usable_chapters
+            chapter: windows_per_chapter[chapter] for chapter in window_chapters
         }
         round_no = 0
         while len(clips) < CLIPS_PER_EPISODE:
             added = False
-            for chapter in usable_chapters:
+            for chapter in window_chapters:
                 if len(clips) >= CLIPS_PER_EPISODE:
                     break
                 windows = per_chapter.get(chapter, [])

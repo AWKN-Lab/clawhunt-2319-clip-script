@@ -17,6 +17,11 @@ import re
 MIN_DURATION_S = 30
 MAX_DURATION_S = 60
 
+# Project identity bound into authorization records (M17). The
+# authorization record must name this project and the episode it
+# covers; a record for another project or episode is refused.
+PROJECT_CODE = "S5-IP-020"
+
 # Raw desensitization placeholder markers (M11). These are the literal
 # strings that appear in a raw transcript before desensitization; they
 # must never survive into an output. The list is deliberately narrow:
@@ -73,13 +78,17 @@ class AuthorizationError(ValueError):
     pass
 
 
-def require_authorization_record(authorization) -> dict:
-    """Accept only a trusted project authorization record (M11).
+def require_authorization_record(authorization, episode_id=None, project=None) -> dict:
+    """Accept only a trusted project authorization record (M11, M17).
 
     The record must come from the trusted entry
     ("project_authorization_record"), name the granting party, and
     grant the "clips" scope. A sample scopes field or a sample marker
     alone is rejected: it is data, not authorization.
+    M17: when the caller supplies the expected episode_id and/or
+    project, the record must bind that identity: its episode_id and
+    project fields must match exactly, and a record that names no
+    episode or project (or names a different one) is refused.
     """
     if not isinstance(authorization, dict):
         raise AuthorizationError("authorization must be a project authorization record, got %r" % (authorization,))
@@ -94,6 +103,16 @@ def require_authorization_record(authorization) -> dict:
     scopes = authorization.get("scopes") or []
     if "clips" not in list(scopes):
         raise AuthorizationError("authorization record does not grant the 'clips' scope: %r" % (scopes,))
+    if episode_id is not None and authorization.get("episode_id") != episode_id:
+        raise AuthorizationError(
+            "authorization record episode_id %r does not match episode %r"
+            % (authorization.get("episode_id"), episode_id)
+        )
+    if project is not None and authorization.get("project") != project:
+        raise AuthorizationError(
+            "authorization record project %r does not match project %r"
+            % (authorization.get("project"), project)
+        )
     return authorization
 
 
