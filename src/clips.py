@@ -1,7 +1,10 @@
 """Clip generation for S5-IP-020: 30-60s slice script prompt.
 
 Rules implemented here (from the platform task text):
-- 3 clips per episode, from at least 2 different chapters.
+- 3 clips per episode, from at least 2 different chapters; chapters
+  are counted by de-duplicated primary chapter (start_seq's chapter),
+  and an episode with only 2 usable chapters is legal (small windows
+  fill the third clip).
 - No segment with a sensitive mark or a desensitization placeholder.
 - Clip boundaries sit on segment boundaries: segments are whole
   sentences, so a clip never starts or ends mid-sentence.
@@ -88,6 +91,51 @@ def build_clip(window: list, chapter: str) -> Clip:
     )
 
 
+def _small_windows(segments: list) -> list:
+    """Partition a chapter into 3-segment-first windows (M9 fill pass).
+
+    Used only when an episode has just 2 usable chapters: 4-segment
+    windows leave too little of a 6-segment chapter for a second clip,
+    so this pass takes 3-segment windows (~30s each) and yields two
+    non-overlapping clips per chapter. Windows never span a seq gap.
+    """
+    windows = []
+    i = 0
+    while i < len(segments):
+        placed = False
+        for want in (3, 4):
+            window = segments[i:i + want]
+            if len(window) < want:
+                continue
+            if any(window[j + 1].seq != window[j].seq + 1 for j in range(len(window) - 1)):
+                continue
+            total = sum(s.duration_s for s in window)
+            if MIN_DURATION_S <= total <= MAX_DURATION_S:
+                windows.append(window)
+                i += want
+                placed = True
+                break
+        if placed:
+            continue
+        total = 0
+        window = []
+        for seg in segments[i:]:
+            if window and seg.seq != window[-1].seq + 1:
+                break
+            total += seg.duration_s
+            window.append(seg)
+            if total > MAX_DURATION_S:
+                break
+            if total >= MIN_DURATION_S:
+                windows.append(window)
+                i += len(window)
+                placed = True
+                break
+        if not placed:
+            i += 1
+    return windows
+
+
 def generate_clips(episode: Episode) -> dict:
     """Generate the clips JSON for one episode (L1 draft, review queue)."""
     ScopeGuard.require_clips_scope(episode.scopes)
@@ -95,16 +143,40 @@ def generate_clips(episode: Episode) -> dict:
     by_chapter: dict = {}
     for seg in eligible:
         by_chapter.setdefault(seg.chapter, []).append(seg)
+    usable_chapters = [c for c in episode.chapters if by_chapter.get(c)]
     clips = []
     used_chapters = []
-    for chapter in episode.chapters:
-        if len(clips) >= CLIPS_PER_EPISODE:
-            break
-        window = find_window(by_chapter.get(chapter, []))
-        if window is None:
-            continue
-        clips.append(build_clip(window, chapter))
-        used_chapters.append(chapter)
+    if len(usable_chapters) >= 3:
+        for chapter in episode.chapters:
+            if len(clips) >= CLIPS_PER_EPISODE:
+                break
+            window = find_window(by_chapter.get(chapter, []))
+            if window is None:
+                continue
+            clips.append(build_clip(window, chapter))
+            used_chapters.append(chapter)
+    else:
+        # M9: only 2 usable chapters is legal. Take one small window
+        # from each chapter first, then a second window, round-robin,
+        # so the 3 clips still span 2 different chapters.
+        per_chapter = {
+            chapter: _small_windows(by_chapter.get(chapter, []))
+            for chapter in usable_chapters
+        }
+        round_no = 0
+        while len(clips) < CLIPS_PER_EPISODE:
+            added = False
+            for chapter in usable_chapters:
+                if len(clips) >= CLIPS_PER_EPISODE:
+                    break
+                windows = per_chapter.get(chapter, [])
+                if round_no < len(windows):
+                    clips.append(build_clip(windows[round_no], chapter))
+                    used_chapters.append(chapter)
+                    added = True
+            round_no += 1
+            if not added:
+                break
     if len(clips) != CLIPS_PER_EPISODE:
         raise ValueError(
             "episode %s produced %d clips, expected %d"

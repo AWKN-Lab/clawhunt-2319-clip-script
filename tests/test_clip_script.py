@@ -14,11 +14,26 @@ from pathlib import Path
 import pytest
 
 from src import clips as clip_mod
-from src.clips import generate_clips
-from src.guard import ScopeGuard, ScopeNotAuthorizedError, check_duration, desensitize
+from src.clips import build_clip, generate_clips
+from src.guard import (
+    AuthorizationError,
+    ScopeGuard,
+    ScopeNotAuthorizedError,
+    check_duration,
+    check_no_raw_placeholders,
+    desensitize,
+    l1_review_gate,
+    require_authorization_record,
+)
 from src.models import Episode
 from src.prompt import PROMPT_VERSION, count_few_shot_examples, load_template, render
-from src.validate import validate_output, validate_schema_file
+from src.validate import (
+    clip_primary_chapter,
+    distinct_primary_chapters,
+    validate_output,
+    validate_schema_file,
+    validate_with_schema,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -230,3 +245,190 @@ def test_generation_is_deterministic(episodes):
     first = all_outputs(episodes)
     second = all_outputs(episodes)
     assert first == second
+
+
+# ---- M8: subtitle check is bound to the clip's own seq range ----
+
+def _two_chapter_episode():
+    from src.models import Episode, Segment
+
+    segments = []
+    for seq in range(1, 13):
+        chapter = "第一章" if seq <= 6 else "第二章"
+        segments.append(Segment(seq=seq, chapter=chapter, text="第%d段讲一个完整的意思。" % seq, duration_s=10))
+    return Episode(
+        episode_id="ep-two-chapter",
+        title="两章样例",
+        chapters=["第一章", "第二章"],
+        segments=segments,
+        scopes=["clips"],
+    )
+
+
+def test_m8_subtitle_from_other_clip_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    by_seq = {s.seq: s for s in ep.segments}
+    clip0_range_text = "".join(by_seq[s].text for s in range(out["clips"][0]["start_seq"], out["clips"][0]["end_seq"] + 1))
+    other_line = by_seq[out["clips"][1]["start_seq"]].text[:16]
+    assert other_line not in clip0_range_text, "test setup: other-clip line must not occur in clip 0 range"
+    assert other_line in ep.transcript_text(), "test setup: other-clip line is in the whole transcript"
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["subtitle_lines"] = [other_line]
+    assert validate_output(bad, ep) != []
+
+
+def test_m8_subtitle_from_sensitive_segment_rejected(episode_by_id):
+    ep = episode_by_id["ep01"]
+    out = generate_clips(ep)
+    sensitive_text = next(s.text for s in ep.segments if s.sensitive)
+    assert sensitive_text[:16] in ep.transcript_text()
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["subtitle_lines"] = [sensitive_text[:16]]
+    assert validate_output(bad, ep) != []
+
+
+def test_m8_subtitle_inside_own_range_passes(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    assert validate_output(out, ep) == []
+
+
+# ---- M9: chapter coverage counts de-duplicated primary chapters ----
+
+def test_m9_two_chapter_episode_generates_three_clips():
+    ep = _two_chapter_episode()
+    out = generate_clips(ep)
+    assert len(out["clips"]) == 3
+    assert validate_output(out, ep) == []
+    assert distinct_primary_chapters(out, ep) == {"第一章", "第二章"}
+    for clip in out["clips"]:
+        assert 30 <= clip["target_duration_s"] <= 60
+
+
+def test_m9_three_chapter_episode_still_passes(episodes):
+    for ep in episodes:
+        out = generate_clips(ep)
+        assert validate_output(out, ep) == []
+        assert len(distinct_primary_chapters(out, ep)) == 3
+
+
+def test_m9_repeated_clip_cannot_inflate_chapter_count(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    for i in (1, 2):
+        bad["clips"][i]["start_seq"] = out["clips"][0]["start_seq"]
+        bad["clips"][i]["end_seq"] = out["clips"][0]["end_seq"]
+        bad["clips"][i]["target_duration_s"] = out["clips"][0]["target_duration_s"]
+        bad["clips"][i]["subtitle_lines"] = out["clips"][0]["subtitle_lines"]
+    assert distinct_primary_chapters(bad, ep) == {clip_primary_chapter(out["clips"][0], ep)}
+    assert len(distinct_primary_chapters(bad, ep)) == 1
+    assert validate_output(bad, ep) != []
+
+
+def test_m9_cross_chapter_clip_counts_once(episode_by_id):
+    ep = episode_by_id["ep05"]
+    by_seq = {s.seq: s for s in ep.segments}
+    window = [by_seq[s] for s in range(4, 10)]  # spans chapter 1 (seq 4-6) and chapter 2 (seq 7-9)
+    assert {s.chapter for s in window} == {"上线第一周", "入口改版"}
+    clip = build_clip(window, "上线第一周").to_dict()
+    out = {"prompt_version": PROMPT_VERSION, "episode_id": ep.episode_id, "clips": [copy.deepcopy(clip) for _ in range(3)]}
+    assert clip_primary_chapter(clip, ep) == "上线第一周"
+    assert distinct_primary_chapters(out, ep) == {"上线第一周"}
+    assert validate_output(out, ep) != []
+
+
+# ---- M10: real JSON Schema execution ----
+
+def test_m10_missing_required_field_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    del bad["clips"][1]["hook"]
+    errors = validate_output(bad, ep)
+    assert errors != []
+    assert any("hook" in e for e in errors), errors
+
+
+def test_m10_wrong_field_type_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["target_duration_s"] = "40"
+    errors = validate_output(bad, ep)
+    assert errors != []
+    assert any("target_duration_s" in e for e in errors), errors
+
+
+def test_m10_missing_top_level_field_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    del bad["episode_id"]
+    assert validate_output(bad, ep) != []
+
+
+def test_m10_schema_change_changes_validation(episode_by_id, tmp_path, monkeypatch):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    assert validate_with_schema(out) == []
+    schema = json.loads((ROOT / "schema" / "clips.schema.json").read_text(encoding="utf-8"))
+    schema["properties"]["clips"]["items"]["properties"]["title"]["maxLength"] = 5
+    strict_path = tmp_path / "strict.schema.json"
+    strict_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr("src.validate.SCHEMA_PATH", strict_path)
+    assert validate_with_schema(out) != []
+    assert validate_output(out, ep) != []
+
+
+def test_m10_validate_with_schema_executes_file(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    assert validate_with_schema(out) == []
+
+
+# ---- M11: raw placeholders, trusted authorization, L1 review gate ----
+
+def test_m11_raw_placeholder_in_output_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["why"] = "这段含[已脱敏]标记"
+    errors = validate_output(bad, ep)
+    assert errors != []
+    assert any("placeholder" in e for e in errors), errors
+
+
+def test_m11_placeholder_token_in_output_rejected(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    bad = copy.deepcopy(out)
+    bad["clips"][0]["subtitle_lines"] = ["联系方式[PHONE_1]"]
+    assert validate_output(bad, ep) != []
+    assert check_no_raw_placeholders({"text": "联系方式[PHONE_1]"}) != []
+    assert check_no_raw_placeholders({"text": "正常文字，没有标记。"}) == []
+
+
+def test_m11_authorization_requires_trusted_record():
+    with pytest.raises(AuthorizationError):
+        require_authorization_record({"source": "sample_marker", "scopes": ["clips"]})
+    with pytest.raises(AuthorizationError):
+        require_authorization_record({"source": "project_authorization_record", "scopes": ["transcript"]})
+    with pytest.raises(AuthorizationError):
+        require_authorization_record({"source": "project_authorization_record", "scopes": ["clips"]})
+    ok = require_authorization_record({
+        "source": "project_authorization_record",
+        "granted_by": "核心团队",
+        "scopes": ["clips"],
+    })
+    assert ok["granted_by"] == "核心团队"
+
+
+def test_m11_l1_gate_blocks_invalid_draft_and_passes_valid(episode_by_id):
+    ep = episode_by_id["ep05"]
+    out = generate_clips(ep)
+    assert l1_review_gate(out, ep) == []
+    bad = copy.deepcopy(out)
+    del bad["clips"][0]["title"]
+    assert l1_review_gate(bad, ep) != []

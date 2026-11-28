@@ -4,12 +4,109 @@ The duration guard is the hard gate: a clip whose total duration falls
 outside 30-60s is refused, never silently trimmed or stretched.
 The scope guard refuses to run when the authorized scopes do not
 contain "clips". The desensitization entry drops sensitive-marked and
-placeholder segments before any prompt is rendered.
+placeholder segments before any prompt is rendered. The raw-placeholder
+check (M11) scans an output for un-desensitized markers before
+acceptance, the authorization check accepts only a trusted project
+authorization record (sample markers are not authorization), and the
+L1 review gate blocks any draft that fails full validation.
 """
 from __future__ import annotations
 
+import re
+
 MIN_DURATION_S = 30
 MAX_DURATION_S = 60
+
+# Raw desensitization placeholder markers (M11). These are the literal
+# strings that appear in a raw transcript before desensitization; they
+# must never survive into an output. The list is deliberately narrow:
+# bracketed tokens such as [已脱敏] or [PHONE_1]. A sample marker in
+# test data is NOT an authorization: it only marks text to be dropped.
+RAW_PLACEHOLDER_PATTERNS = [
+    re.compile(r"\[已脱敏[^\]]*\]"),
+    re.compile(r"\[[A-Z]+_\d+\]"),
+    re.compile(r"\[(?:PHONE|EMAIL|NAME|ADDRESS|ID|PHONE_NUMBER)[^\]]*\]"),
+    re.compile(r"\[.*?占位[^\]]*\]"),
+]
+
+# Trusted authorization entry (M11). Authorization is a project
+# authorization record held by the core team: it must name the project,
+# the granting party and the granted scopes. A sample-data scopes field
+# or a "[已脱敏]" marker in the transcript is not an authorization
+# record and can never satisfy this check on its own.
+TRUSTED_AUTHORIZATION_SOURCES = ("project_authorization_record",)
+
+
+def find_raw_placeholders(output) -> list:
+    """Scan every string field of an output for raw placeholder markers.
+
+    Returns a list of (field_path, matched_marker) pairs; empty means
+    no raw placeholder survives. Runs before acceptance (M11).
+    """
+    hits = []
+
+    def scan(value, path: str) -> None:
+        if isinstance(value, str):
+            for pattern in RAW_PLACEHOLDER_PATTERNS:
+                for match in pattern.finditer(value):
+                    hits.append((path, match.group(0)))
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                scan(item, "%s.%s" % (path, key))
+        elif isinstance(value, list):
+            for i, item in enumerate(value):
+                scan(item, "%s[%d]" % (path, i))
+
+    scan(output, "$")
+    return hits
+
+
+def check_no_raw_placeholders(output) -> list:
+    """Return error strings for any raw placeholder found in the output."""
+    return [
+        "output field %s contains raw placeholder %r" % (field, marker)
+        for field, marker in find_raw_placeholders(output)
+    ]
+
+
+class AuthorizationError(ValueError):
+    pass
+
+
+def require_authorization_record(authorization) -> dict:
+    """Accept only a trusted project authorization record (M11).
+
+    The record must come from the trusted entry
+    ("project_authorization_record"), name the granting party, and
+    grant the "clips" scope. A sample scopes field or a sample marker
+    alone is rejected: it is data, not authorization.
+    """
+    if not isinstance(authorization, dict):
+        raise AuthorizationError("authorization must be a project authorization record, got %r" % (authorization,))
+    source = authorization.get("source")
+    if source not in TRUSTED_AUTHORIZATION_SOURCES:
+        raise AuthorizationError(
+            "authorization source %r is not a trusted entry %r; sample markers and sample scopes are not authorization"
+            % (source, TRUSTED_AUTHORIZATION_SOURCES)
+        )
+    if not authorization.get("granted_by"):
+        raise AuthorizationError("authorization record names no granting party")
+    scopes = authorization.get("scopes") or []
+    if "clips" not in list(scopes):
+        raise AuthorizationError("authorization record does not grant the 'clips' scope: %r" % (scopes,))
+    return authorization
+
+
+def l1_review_gate(output, episode) -> list:
+    """L1 draft review gate (M11): a draft enters the next stage only
+    after passing full validation (schema + seq-scoped subtitles +
+    chapter counting + placeholder scan). Returns the error list; a
+    non-empty list means the draft is blocked and must not be passed on.
+    """
+    from src.validate import validate_output
+
+    return validate_output(output, episode)
+
 
 
 class DurationOutOfRangeError(ValueError):
